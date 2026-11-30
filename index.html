@@ -72,7 +72,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .wrap>.topbar{background:#faf8f2eb;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.25rem;line-height:1}
 .home-hero{padding-block:14px 4px}
-.home-hero .kick{color:var(--olive);font-weight:600;font-size:.9rem}
+.home-hero .kick{color:var(--accent);font-weight:600;font-size:.9rem}
 .home-hero h1{font-weight:700;font-size:clamp(2rem,8vw,2.8rem);line-height:1.1;margin-top:4px;letter-spacing:-.01em}
 .home-hero h1 em{font-style:normal;color:var(--accent)}
 .feature{position:relative;display:block;width:100%;border:0;padding:0;margin-top:18px;border-radius:24px;overflow:hidden;aspect-ratio:4/5;max-height:540px;max-width:100%;background:var(--card2);text-align:start;box-shadow:var(--shadow-lg);color:#fff}
@@ -115,7 +115,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .stat b{display:block;font-weight:700;font-size:1.45rem;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
 .stat span{font-size:.78rem;color:var(--muted);font-weight:500}
 .stamps{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
-.stamp{font-weight:600;font-size:.85rem;line-height:1;color:var(--olive);border:1.5px solid var(--khaki);border-radius:999px;padding:6px 12px;background:var(--olive-soft)}
+.stamp{font-weight:600;font-size:.85rem;line-height:1;color:var(--accent);border:1.5px solid #e0a070;border-radius:999px;padding:6px 12px;background:var(--accent-soft)}
 .stamp::before{content:"📍 ";}
 
 .mapbox{position:relative;height:min(52vh,460px);margin-top:16px;border-radius:20px;overflow:hidden;background:var(--sea);box-shadow:var(--shadow)}
@@ -153,7 +153,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .maptools{position:absolute;top:12px;inset-inline-end:12px;display:grid;gap:8px;z-index:3}
 .daypills{position:absolute;top:12px;inset-inline-start:12px;inset-inline-end:64px;z-index:3;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-block:2px}
 .daypills button{border-radius:999px;padding:5px 12px;font-weight:600;font-size:.82rem;white-space:nowrap;background:#fff;color:var(--ink);border:1.5px solid var(--c,var(--line));box-shadow:var(--shadow)}
-.daypills button[aria-pressed="true"]{background:var(--c,var(--olive));border-color:var(--c,var(--olive));color:#fff}
+.daypills button[aria-pressed="true"]{background:var(--c,var(--accent));border-color:var(--c,var(--accent));color:#fff}
 .mpop{position:absolute;z-index:4;inset:auto 12px 12px 12px;max-width:420px;margin-inline:auto;border-radius:16px;overflow:hidden;background:#fff;box-shadow:var(--shadow-lg);display:grid;grid-template-columns:1fr 110px;min-height:110px}
 .mpop.noimg{grid-template-columns:1fr}
 .mpop img{width:110px;height:100%;object-fit:cover;grid-column:2;grid-row:1}
@@ -163,7 +163,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 
 .tabs{position:sticky;top:calc(var(--sa-top) + 8px);z-index:20;display:flex;gap:2px;margin-top:20px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none;background:var(--bg2)!important;border:1px solid var(--line)!important;backdrop-filter:none!important}
 .tab{flex:1;border:0;background:none;padding:9px 12px;border-radius:10px;font-weight:600;color:var(--muted);white-space:nowrap;display:flex;gap:6px;align-items:center;justify-content:center}
-.tab[aria-selected="true"]{background:var(--olive);color:#fff;box-shadow:var(--shadow)}
+.tab[aria-selected="true"]{background:var(--accent);color:#fff;box-shadow:var(--shadow)}
 .tab[aria-selected="true"] .n{color:#ffffffb3}
 .tab .n{font-size:.72rem;color:var(--dim)}
 .panel{padding-top:16px}
@@ -812,7 +812,7 @@ function homeHTML(){
   if(past.length) html+=`<div class="sec"><h3>טיולים שהיו</h3></div><div class="cards">${past.map(card).join("")}</div>`;
   return html+tools+`</div>`;
 }
-function logoSvg(){ return `<svg width="40" height="40" viewBox="-180 -180 360 360" aria-hidden="true"><defs><clipPath id="lg"><circle r="112"/></clipPath></defs><circle r="156" fill="none" stroke="#4F7A3A" stroke-width="12"/><circle r="112" fill="#BFD4DE"/><g clip-path="url(#lg)" fill="#C9D6B0"><path d="M-120 -40c20-30 55-48 80-40s30 30 55 26 30-40 60-40 50 20 60 10v-60h-260z"/><path d="M-60 10c25-10 45 0 50 25s-10 45-30 55-15 40-35 30-15-50-5-70 0-30 20-40z"/><path d="M30 20c30-8 60 5 70 30s-5 50-35 55-45-20-50-40 0-40 15-45z"/></g><circle r="112" fill="none" stroke="#4F7A3A" stroke-width="8"/><path d="M0 -172L28 0H-28Z" fill="#E07020"/><path d="M0 172L28 0H-28Z" fill="#27291F"/><circle r="14" fill="#FAF8F2" stroke="#27291F" stroke-width="5"/></svg>`; }
+function logoSvg(){ return `<svg width="40" height="40" viewBox="-180 -180 360 360" aria-hidden="true"><defs><clipPath id="lg"><circle r="112"/></clipPath></defs><circle r="156" fill="none" stroke="#D9661C" stroke-width="12"/><circle r="112" fill="#BFD4DE"/><g clip-path="url(#lg)" fill="#A9BF8C"><path d="M-120 -40c20-30 55-48 80-40s30 30 55 26 30-40 60-40 50 20 60 10v-60h-260z"/><path d="M-60 10c25-10 45 0 50 25s-10 45-30 55-15 40-35 30-15-50-5-70 0-30 20-40z"/><path d="M30 20c30-8 60 5 70 30s-5 50-35 55-45-20-50-40 0-40 15-45z"/></g><circle r="112" fill="none" stroke="#D9661C" stroke-width="8"/><path d="M0 -172L28 0H-28Z" fill="#D9661C"/><path d="M0 172L28 0H-28Z" fill="#27291F"/><circle r="14" fill="#FAF8F2" stroke="#27291F" stroke-width="5"/></svg>`; }
 function coverArt(t){
   let s=0; for(const c of (t.id||"x")) s=(s*31+c.charCodeAt(0))>>>0; const r=()=>((s=(s*1103515245+12345)>>>0)/4294967296);
   const c1=DAYC[Math.floor(r()*7)], c2=DAYC[Math.floor(r()*7)], gid="g"+s;

@@ -51,7 +51,7 @@ jobs:
       - name: Android project
         run: |
           npx cap add android
-          npx capacitor-assets generate --android --iconBackgroundColor '#4F7A3A' --iconBackgroundColorDark '#4F7A3A' --splashBackgroundColor '#FAF8F2' --splashBackgroundColorDark '#FAF8F2'
+          npx capacitor-assets generate --android --iconBackgroundColor '#D9661C' --iconBackgroundColorDark '#D9661C' --splashBackgroundColor '#FAF8F2' --splashBackgroundColorDark '#FAF8F2'
           cp -r overlay/. android/
           node patch-android.mjs ${{ github.run_number }} "$CHANNEL"
           npx cap sync android

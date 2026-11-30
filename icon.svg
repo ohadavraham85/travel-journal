@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#4F7A3A"/>
+  <rect width="512" height="512" fill="#D9661C"/>
   <g transform="translate(256 256) scale(1.08)">
     <defs><clipPath id="g"><circle r="112"/></clipPath></defs>
     <circle r="156" fill="none" stroke="#F6F1E3" stroke-width="9"/>
@@ -8,7 +8,7 @@
       <path d="M110 -110l-12 12M-110 -110l12 12M110 110l-12 -12M-110 110l12 -12" stroke-width="6"/>
     </g>
     <circle r="112" fill="#BFD4DE"/>
-    <g clip-path="url(#g)" fill="#E9E4D4">
+    <g clip-path="url(#g)" fill="#A9BF8C">
       <path d="M-120 -40c20-30 55-48 80-40s30 30 55 26 30-40 60-40 50 20 60 10v-60h-260z"/>
       <path d="M-60 10c25-10 45 0 50 25s-10 45-30 55-15 40-35 30-15-50-5-70 0-30 20-40z"/>
       <path d="M30 20c30-8 60 5 70 30s-5 50-35 55-45-20-50-40 0-40 15-45z"/>
@@ -17,7 +17,7 @@
       <ellipse rx="112" ry="38"/><ellipse rx="48" ry="112"/><path d="M-112 0h224M0 -112v224"/>
     </g>
     <circle r="112" fill="none" stroke="#F6F1E3" stroke-width="6"/>
-    <path d="M0 -168L26 0H-26Z" fill="#E07020"/>
+    <path d="M0 -168L26 0H-26Z" fill="#FAF8F2"/>
     <path d="M0 168L26 0H-26Z" fill="#27291F"/>
     <circle r="13" fill="#F6F1E3" stroke="#27291F" stroke-width="4"/>
   </g>

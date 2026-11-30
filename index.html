@@ -472,9 +472,8 @@ class SvgMap {
       g.append("path").attr("class","pl").attr("stroke",dayColor(this.trip,b.date)).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
     // Recorded GPS track = the real route. Days without a track fall back to a line through that day's stops.
     let anim=null;
-    for(const tr of this.tracks){ const d=this.trackLine(tr.pts); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
-    const tracked=new Set(this.tracks.map(t=>t.date));
-    const sp=this.stops.filter(p=>!tracked.has(p.date)).map(p=>[p.lng,p.lat]);
+    for(const seg of routeSegments(this.tracks,this.stops)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
+    const sp=[];
     if(anim&&this.animateNext&&sp.length<2){ const L=anim.node().getTotalLength(); anim.classed("draw",true).style("--len",L); this.animateNext=false; }
     if(sp.length>1){ const p=g.append("path").attr("class","rt").attr("d",this.line(sp)); if(this.animateNext){ const L=p.node().getTotalLength(); p.classed("draw",true).style("--len",L); this.animateNext=false; } }
     const showLabels=k>=150;
@@ -561,11 +560,7 @@ class LeafMap {
       L.polyline([ll(a),ll(b)],{color:dayColor(this.trip,b.date),weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
     // The real route: recorded tracks, or a line through the stops on days without one.
     const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E07020",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
-    for(const tr of this.tracks){ let seg=[], prev=null;
-      for(const p of tr.pts){ if(prev&&p[2]-prev[2]>10800){ route(seg); seg=[]; } seg.push([p[1],p[0]]); prev=p; }   // a 3h gap (flight, phone off) breaks the line
-      route(seg); }
-    const tracked=new Set(this.tracks.map(t=>t.date));
-    route(this.stops.filter(p=>!tracked.has(p.date)).map(ll));
+    for(const seg of routeSegments(this.tracks,this.stops)) route(seg.map(p=>[p[1],p[0]]));
     // Markers: planned places as coloured dots, journal stops as photos (or numbers) on top.
     for(const p of this.plans){
       const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:dayColor(this.trip,p.date),fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
@@ -653,12 +648,7 @@ class GlobeMap {
     const pl=[]; for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
       pl.push({type:"Feature",properties:{c:dayColor(this.trip,b.date)},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
     m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
-    const segs=[];
-    for(const tr of this.tracks){ let seg=[], prev=null;
-      for(const p of tr.pts){ if(prev&&p[2]-prev[2]>10800){ if(seg.length>1) segs.push(seg); seg=[]; } seg.push([p[0],p[1]]); prev=p; }  // a 3h gap breaks the line
-      if(seg.length>1) segs.push(seg); }
-    const tracked=new Set(this.tracks.map(t=>t.date)), loose=this.stops.filter(p=>!tracked.has(p.date)).map(p=>[p.lng,p.lat]);
-    if(loose.length>1) segs.push(loose);
+    const segs=routeSegments(this.tracks,this.stops).map(seg=>seg.map(p=>[p[0],p[1]]));
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
     m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date)},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
     this.placeMarkers();
@@ -786,12 +776,32 @@ const stopsOf = items => items.filter(i=>i.kind==="stop").sort(byWhen);
 const plansOf = items => items.filter(i=>i.kind==="plan").sort(byWhen);
 // kind:"track" — one item per day, id "trk-YYYY-MM-DD", pts:[[lng,lat,unixSeconds],…] recorded by the Android app.
 const tracksOf = items => items.filter(i=>i.kind==="track"&&i.pts?.length>1).sort((a,b)=>a.date.localeCompare(b.date));
+/* The route actually travelled: GPS track points and journal stops merged by time. Stops (photos, moments) are
+   trusted points the line must pass through; a GPS point that disagrees with a stop at nearly the same time
+   (over 3 km away within 10 minutes) is dropped. Two GPS points more than 3 hours apart (a flight, phone off)
+   aren't joined by a straight line — unless stops lie between them, which then draw the way. */
+function stopTs(s){ if(!s.date) return null; const d=parseD(s.date); const [h,m]=(s.time||"12:00").split(":").map(Number); d.setHours(h||0,m||0,0,0); return Math.round(d.getTime()/1000); }
+function routeSegments(tracks, stops){
+  const st=[]; for(const s of stops){ if(s.lat==null) continue; const t=stopTs(s); if(t!=null) st.push([s.lng,s.lat,t,1]); }
+  const gps=[]; for(const tr of tracks) for(const p of tr.pts) gps.push([p[0],p[1],p[2],0]);
+  const ok=gps.filter(p=>!st.some(q=>Math.abs(q[2]-p[2])<=600 && hav(q,p)>3));
+  const all=ok.concat(st).sort((a,b)=>a[2]-b[2]);
+  const segs=[]; let seg=[];
+  for(let i=0;i<all.length;i++){ const p=all[i], prev=all[i-1];
+    if(prev && !prev[3] && !p[3] && p[2]-prev[2]>10800){ if(seg.length>1) segs.push(seg); seg=[]; }
+    seg.push(p); }
+  if(seg.length>1) segs.push(seg);
+  // Stops without a date can't be placed in time: join them in journal order, as before.
+  const loose=stops.filter(s=>s.lat!=null&&stopTs(s)==null).map(s=>[s.lng,s.lat,0,1]); if(loose.length>1) segs.push(loose);
+  return segs;
+}
+const segKm = segs => segs.reduce((n,seg)=>{ for(let i=1;i<seg.length;i++) n+=hav(seg[i-1],seg[i]); return n; },0);
+function dayRouteKm(items,date){ return segKm(routeSegments(tracksOf(items).filter(t=>t.date===date), stopsOf(items).filter(s=>s.date===date))); }
 function trackKm(pts){ let km=0; for(let i=1;i<pts.length;i++) if(pts[i][2]-pts[i-1][2]<=10800) km+=hav(pts[i-1],pts[i]); return km; }
 function sampleTrack(tracks,every){ const out=[]; for(const t of tracks) for(let i=0;i<t.pts.length;i+=every) out.push(t.pts[i]); for(const t of tracks) if(t.pts.length) out.push(t.pts[t.pts.length-1]); return out; }
 function statsOf(trip, items){
   const stops=stopsOf(items).filter(s=>s.lat!=null), tracks=tracksOf(items), tracked=new Set(tracks.map(t=>t.date));
-  let km=tracks.reduce((n,t)=>n+trackKm(t.pts),0);
-  const loose=stops.filter(s=>!tracked.has(s.date)); for(let i=1;i<loose.length;i++) km+=hav([loose[i-1].lng,loose[i-1].lat],[loose[i].lng,loose[i].lat]);
+  const km=segKm(routeSegments(tracks,stops));
   let pkm=0; const pl=plansOf(items).filter(p=>p.lat!=null); for(let i=1;i<pl.length;i++) pkm+=hav([pl[i-1].lng,pl[i-1].lat],[pl[i].lng,pl[i].lat]);
   const cs=new Map(); (stops.length||tracks.length?stops:pl).forEach(s=>{ const c=countryAt(s.lng,s.lat); if(c) cs.set(c.id,countryName(c)); });
   for(const p of sampleTrack(tracks,40)){ const c=countryAt(p[0],p[1]); if(c) cs.set(c.id,countryName(c)); }
@@ -939,7 +949,7 @@ function renderJournal(p,t){
   if(!stops.length){ p.innerHTML=`<div class="empty"><h3>היומן מחכה לרגע הראשון</h3>בכל מקום שעוצרים בו: תמונות, כמה מילים והמיקום. תמונה מהטלפון עם מיקום פעיל ממלאת את המקום והשעה לבד, והמסלול נצבע בזהב על המפה.${S.canWrite?`<div style="margin-top:16px"><button class="btn" id="first">${ico("cam")}רגע ראשון</button></div>`:""}</div>`; const f=$("#first"); if(f) f.onclick=()=>stopSheet(null); return; }
   const groups=new Map(); stops.forEach((s,i)=>{ s._n=i+1; const k=s.date||""; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(s); });
   let prev=null, html="";
-  const trk=new Map(tracksOf(S.items).map(x=>[x.date,trackKm(x.pts)]));
+  const trk=new Map(tracksOf(S.items).map(x=>[x.date,dayRouteKm(S.items,x.date)]));
   for(const [d,list] of groups){
     const n=d&&t.start?dayDiff(t.start,d)+1:null, tk=trk.get(d);
     html+=`<div class="jday" style="--c:${dayColor(t,d)}"><div class="jhead"><b>${d?(n>0?`יום ${n}`:"לפני"):"בלי תאריך"}</b>${d?`<span>${esc(fmtDay.format(parseD(d)))}</span>`:""}${tk>=.1?`<span class="tkm">${ico("here")}${fmtKm(tk)} ק״מ במסלול</span>`:""}</div>`;

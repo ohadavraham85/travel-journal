@@ -130,6 +130,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .gmk{position:relative;cursor:pointer}
 .gmk .mtip{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;display:none}
 .map.showlabels .gmk .mtip{display:block}
+.gmk .mkcnt{position:absolute;top:-6px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--accent);color:#fff;font:700 12px var(--f-body);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px #0004}
 .mkph{width:42px;height:42px;border-radius:50%;border:3px solid #fff;overflow:hidden;background:var(--accent);box-shadow:0 2px 8px #0005}
 .mkph img{width:100%;height:100%;object-fit:cover;display:block}
 .mknum{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;border:2.5px solid #fff;display:grid;place-items:center;font:700 12px var(--f-body);box-shadow:0 2px 6px #0004}
@@ -624,8 +625,10 @@ class GlobeMap {
     const m=this.m=new maplibregl.Map({container:host,style:globeStyle(mapMode()),center:[15,35],zoom:1.2,minZoom:.5,maxZoom:18.5,
       attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false,touchPitch:false,renderWorldCopies:false,fadeDuration:0});
     m.touchZoomRotate.disableRotation();
-    m.on("load",()=>{ this.addLayers(); this.ready=true; this.draw(); const q=this.queue; this.queue=[]; q.forEach(f=>f()); });
-    m.on("moveend",()=>this.opts.onMove&&this.opts.onMove(this.center()));
+    // Draw as soon as the style is parsed — "load" would wait for map tiles, which never come offline.
+    const init=()=>{ if(this.ready) return; this.addLayers(); this.ready=true; this.draw(); const q=this.queue; this.queue=[]; q.forEach(f=>f()); };
+    m.once("style.load",init); m.once("load",init);
+    m.on("moveend",()=>{ if(this.ready&&Math.abs(m.getZoom()-(this.lastZ??-9))>.2){ this.lastZ=m.getZoom(); this.placeMarkers(); } this.opts.onMove&&this.opts.onMove(this.center()); });
     m.on("zoomend",()=>this.labels());
     m.on("click",e=>{ const f=this.ready&&m.queryRenderedFeatures(e.point,{layers:["plans"]})[0];
       if(f){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank(); });
@@ -658,12 +661,28 @@ class GlobeMap {
     if(loose.length>1) segs.push(loose);
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
     m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date)},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
-    for(const mk of this.markers) mk.remove(); this.markers=[];
-    this.stops.forEach((p,i)=>{
-      const ph=p.photos?.find(a=>assetSrc(a)), last=i===this.stops.length-1, el=document.createElement("div");
-      el.className="gmk"; el.innerHTML=(ph?`<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt=""></div>`:`<div class="mknum${last?" last":""}">${i+1}</div>`)+`<span class="mtip">${esc(p.title||p.place||"")}</span>`;
-      el.addEventListener("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); });
-      this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m)); });
+    this.placeMarkers();
+  }
+  // Journal stops as photo markers. Stops that would overlap on screen join one marker with a count; tapping it zooms in.
+  placeMarkers(){
+    const m=this.m; for(const mk of this.markers) mk.remove(); this.markers=[]; this.lastZ=m.getZoom();
+    const groups=[], R=46, n=this.stops.length;
+    for(let i=n-1;i>=0;i--){ const p=this.stops[i], xy=m.project([p.lng,p.lat]);
+      const g=groups.find(g=>Math.hypot(g.x-xy.x,g.y-xy.y)<R);
+      if(g) g.items.push({p,i}); else groups.push({x:xy.x,y:xy.y,items:[{p,i}]}); }
+    for(const g of groups){
+      const top=g.items[0], cnt=g.items.length, last=top.i===n-1;
+      const withPh=g.items.find(x=>x.p.photos?.some(a=>assetSrc(a))), ph=withPh&&withPh.p.photos.find(a=>assetSrc(a));
+      const el=document.createElement("div"); el.className="gmk";
+      el.innerHTML=(ph?`<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt=""></div>`:`<div class="mknum${last?" last":""}">${top.i+1}</div>`)
+        +(cnt>1?`<span class="mkcnt">${cnt}</span>`:`<span class="mtip">${esc(top.p.title||top.p.place||"")}</span>`);
+      el.addEventListener("click",e=>{ e.stopPropagation();
+        if(cnt===1){ this.opts.onMarker&&this.opts.onMarker(top.p); return; }
+        const pts=g.items.map(x=>[x.p.lng,x.p.lat]); let w=180,s=90,ea=-180,no=-90; for(const q of pts){ w=Math.min(w,q[0]); ea=Math.max(ea,q[0]); s=Math.min(s,q[1]); no=Math.max(no,q[1]); }
+        if(ea-w<1e-4&&no-s<1e-4){ this.opts.onMarker&&this.opts.onMarker(top.p); return; }
+        m.fitBounds([[w,s],[ea,no]],{padding:70,maxZoom:17,duration:700}); });
+      const anchor=ph?withPh.p:top.p;
+      this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([anchor.lng,anchor.lat]).addTo(m)); }
     this.labels();
   }
   labels(){ this.host.classList.toggle("showlabels",this.m.getZoom()>=13); }
@@ -746,6 +765,7 @@ async function boot(){
   S.ready=true;
   window.addEventListener("hashchange", route); route();
   resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000);
+    Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
     // Opened empty (new install) but a backup exists on the phone: offer to bring everything back.
     if(!S.trips.size) nat("Filesystem","stat",{path:BACKUP_FILE,directory:"DOCUMENTS"}).then(()=>{ if(!S.trips.size&&!$("#scrim")) restoreSheet(); }).catch(()=>{}); }
 }
@@ -1426,6 +1446,29 @@ function posFromTrack(items,date,sec){
   let best=null, bd=900; for(const p of tr.pts){ const d=Math.abs(p[2]-sec); if(d<bd){ bd=d; best=p; } }  // within 15 minutes
   return best?{lat:best[1],lng:best[0]}:null;
 }
+function markTransit(stop){ if(!stop.transit&&stop.auto){ stop.transit=true; if(!stop.text) stop.title="בדרך"+(stop.place?` · ${stop.place}`:""); } }
+// Stops made by the gallery before photos were grouped: merge neighbours by the same rule (only untouched ones, without text).
+async function regroupAutoStops(tripId){
+  const items=(await Store.items(tripId)).filter(i=>!i.deleted), now=Date.now();
+  const tmin=s=>s.time?(+s.time.slice(0,2))*60+(+s.time.slice(3,5)):null;
+  const stops=items.filter(i=>i.kind==="stop").sort(byWhen), out=new Map();
+  let cur=null;
+  for(const s of stops){
+    const ok=s.auto&&!s.text;
+    if(cur&&ok&&cur.auto&&cur.date===s.date&&tmin(cur._last)!=null&&tmin(s)!=null){
+      const dt=tmin(s)-tmin(cur._last), km=cur._last.lat!=null&&s.lat!=null?hav([cur._last.lng,cur._last.lat],[s.lng,s.lat]):0, spd=km/Math.max(dt/60,1/60);
+      if(dt>=0&&dt<=45&&(km<=1.5||spd>=20)){
+        cur.photos=[...(cur.photos||[]),...(s.photos||[])]; if(spd>=20) markTransit(cur); cur.updatedAt=now; out.set(cur.id,cur);
+        out.set(s.id,{id:s.id,kind:"stop",createdAt:s.createdAt,updatedAt:now,deleted:true}); cur._last=s; continue;
+      }
+    }
+    cur=ok?s:null; if(cur) cur._last=s;
+  }
+  if(!out.size) return 0;
+  await Store.putItems(tripId,[...out.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; delete c._last; return c; }));
+  const t=S.trips.get(tripId); if(t) await touchTrip(t);
+  return [...out.values()].filter(x=>x.deleted).length;
+}
 async function scanGallery(){
   if(!NATIVE || Gal.busy || document.hidden) return;
   const st=await galleryState(); if(!st?.on) return;
@@ -1437,7 +1480,8 @@ async function scanGallery(){
     for(const t of trips){
       const since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
       let res; try{ res=await nat("Gallery","list",{since,until,limit:400}); }catch(e){ if(e?.code==="NOT_AUTHORIZED") await Store.putMeta("autoPhotos",{on:false}); throw e; }
-      const fresh=(res.photos||[]).filter(p=>!done.has(p.id)).slice(0,60); if(!fresh.length) continue;
+      const fresh=(res.photos||[]).filter(p=>!done.has(p.id)).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
+      let prev=null;   // the stop the previous photo went to, with its time and position
       const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map();
       const have=new Set(items.filter(i=>i.kind==="stop").flatMap(s=>(s.photos||[]).map(a=>String(a.name||"").toLowerCase())));
       for(const ph of fresh){
@@ -1450,6 +1494,11 @@ async function scanGallery(){
         let stop = pos
           ? sameDay.filter(s=>s.lat!=null&&hav([s.lng,s.lat],[pos.lng,pos.lat])<=.4&&mins(s)<=240).sort((a,b)=>mins(a)-mins(b))[0]
           : sameDay.filter(s=>mins(s)<=120).sort((a,b)=>mins(a)-mins(b))[0];
+        // Photos close in time stay together: nearby ones (≤1.5 km), and ones taken on the move (a plane, a car) — one stop, not one per photo.
+        if(!stop && prev && prev.stop.date===date && ph.taken-prev.t<=45*60e3){
+          const km=pos&&prev.pos?hav([prev.pos.lng,prev.pos.lat],[pos.lng,pos.lat]):0, hrs=Math.max((ph.taken-prev.t)/3600e3,1/60);
+          if(!pos||!prev.pos||km<=1.5||km/hrs>=20){ stop=prev.stop; if(km/hrs>=20) markTransit(stop); }
+        }
         let blob;
         try{ const r=await nat("Gallery","read",{id:ph.id,max:2000}); blob=await (await fetch(`data:${r.type};base64,${r.data}`)).blob(); }
         catch(e){ console.error(e); continue; }
@@ -1463,6 +1512,7 @@ async function scanGallery(){
           if(plan&&!plan.done){ Object.assign(plan,{done:true,updatedAt:now}); touched.set(plan.id,plan); }
         }
         stop.photos=[...(stop.photos||[]),ref]; stop.updatedAt=now; touched.set(stop.id,stop); have.add(ref.name.toLowerCase()); added++;
+        prev={stop,t:ph.taken,pos:pos||prev?.pos||null};
       }
       if(touched.size){ await Store.putItems(t.id,[...touched.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; })); await touchTrip(t); }
       await Store.putMeta("galleryDone",[...done]);

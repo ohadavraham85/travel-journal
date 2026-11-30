@@ -85,7 +85,9 @@ jobs:
           name: travel-journal-apk
           path: native/travel-journal.apk
 
+      # Only a commit marked [release] (or main) reaches the phone; other pushes just build and test.
       - name: Publish to the android-latest release
+        if: github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[release]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

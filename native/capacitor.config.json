@@ -4,7 +4,11 @@
   "webDir": "www",
   "backgroundColor": "#FFFFFF",
   "android": {
-    "useLegacyBridge": true,
     "backgroundColor": "#FFFFFF"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT"
+    }
   }
 }

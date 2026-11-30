@@ -1,0 +1,397 @@
+package io.github.ohadavraham85.traveljournal;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationCallback;
+import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationResult;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Route tracking that doesn't depend on the app's screen being alive.
+ *
+ * A foreground service (the ongoing "tracking" notification) receives GPS fixes, filters them, and appends
+ * them to a file; the journal reads that file whenever it opens (TrackerPlugin.take). It keeps running when the
+ * app is swiped away. It also notices a stay of 10+ minutes in one spot and asks "are you at X? add a moment?",
+ * using the named places (plans, cities) the journal sent with TrackerPlugin.setPlaces.
+ */
+public class TrackerService extends Service {
+
+    static final String ACTION_START = "start";
+    static final String ACTION_STOP = "stop";
+    static final String PREFS = "tracker";
+    static final String CH_TRACK = "tracking";
+    static final String CH_MOMENTS = "moments";
+    static final int NOTIF_TRACK = 4100;
+    static final int NOTIF_ASK = 4201;
+    static final int NOTIF_RESUME = 4202;
+
+    static final float MAX_ACCURACY_M = 80f;
+    static final double MIN_STEP_KM = 0.015;
+    static final double DWELL_KM = 0.12;
+    static final long DWELL_SEC = 10 * 60;
+
+    /** Set by TrackerPlugin so live points and questions reach the open app. */
+    interface Listener {
+        void onPoint(double lng, double lat, long t);
+        void onAsk(JSONObject ask);
+        void onState();
+    }
+
+    static volatile Listener listener;
+    static volatile boolean running;
+
+    private FusedLocationProviderClient fused;
+    private LocationCallback callback;
+    private Handler handler;
+    private SharedPreferences prefs;
+    private long lastNotifUpdate;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            checkDwell(System.currentTimeMillis() / 1000);
+            handler.postDelayed(this, 60_000);
+        }
+    };
+
+    static File pendingFile(Context ctx) {
+        return new File(ctx.getFilesDir(), "track-pending.txt");
+    }
+
+    static void start(Context ctx) {
+        Intent i = new Intent(ctx, TrackerService.class).setAction(ACTION_START);
+        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+        else ctx.startService(i);
+    }
+
+    static void stop(Context ctx) {
+        ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("on", false).apply();
+        ctx.stopService(new Intent(ctx, TrackerService.class));
+        Listener l = listener;
+        if (l != null) l.onState();
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        handler = new Handler(Looper.getMainLooper());
+        fused = LocationServices.getFusedLocationProviderClient(this);
+        channels(this);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_STOP.equals(action)) {
+            stop(this);
+            return START_NOT_STICKY;
+        }
+        if (!prefs.getBoolean("on", false)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        try {
+            Notification n = buildTrackingNotification();
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_TRACK, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            } else {
+                startForeground(NOTIF_TRACK, n);
+            }
+        } catch (Exception e) {
+            // Android refuses to start location tracking from the background (e.g. the system restarted us).
+            // Leave "on" set and ask the user to open the app, which resumes it.
+            postResume(this, "המעקב נעצר. לחץ כדי להמשיך לרשום את המסלול.");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        requestUpdates();
+        handler.removeCallbacks(tick);
+        handler.postDelayed(tick, 60_000);
+        running = true;
+        Listener l = listener;
+        if (l != null) l.onState();
+        return START_STICKY;
+    }
+
+    private void requestUpdates() {
+        if (callback != null) return;
+        LocationRequest req = new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 20_000)
+            .setMinUpdateIntervalMillis(10_000)
+            .setMinUpdateDistanceMeters(15f)
+            .build();
+        callback = new LocationCallback() {
+            @Override
+            public void onLocationResult(LocationResult result) {
+                for (Location l : result.getLocations()) onLocation(l);
+            }
+        };
+        try {
+            fused.requestLocationUpdates(req, callback, Looper.getMainLooper());
+        } catch (SecurityException e) {
+            postResume(this, "אין הרשאת מיקום, ולכן המעקב נעצר. פתח את האפליקציה כדי לאשר.");
+            stop(this);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        if (callback != null) fused.removeLocationUpdates(callback);
+        callback = null;
+        handler.removeCallbacks(tick);
+        Listener l = listener;
+        if (l != null) l.onState();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    // ---------- fixes ----------
+
+    static double km(double lng1, double lat1, double lng2, double lat2) {
+        double r = Math.PI / 180, dLa = (lat2 - lat1) * r, dLo = (lng2 - lng1) * r;
+        double x = Math.pow(Math.sin(dLa / 2), 2) + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.pow(Math.sin(dLo / 2), 2);
+        return 2 * 6371 * Math.asin(Math.sqrt(x));
+    }
+
+    static String day(long sec) {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(sec * 1000));
+    }
+
+    private void onLocation(Location loc) {
+        if (loc.hasAccuracy() && loc.getAccuracy() > MAX_ACCURACY_M) return;
+        if (Build.VERSION.SDK_INT >= 31 ? loc.isMock() : loc.isFromMockProvider()) return;
+        double lng = Math.round(loc.getLongitude() * 1e6) / 1e6, lat = Math.round(loc.getLatitude() * 1e6) / 1e6;
+        long t = loc.getTime() / 1000;
+        boolean has = prefs.contains("lastT");
+        double pLng = Double.longBitsToDouble(prefs.getLong("lastLng", 0)), pLat = Double.longBitsToDouble(prefs.getLong("lastLat", 0));
+        long pT = prefs.getLong("lastT", 0);
+        double step = has ? km(pLng, pLat, lng, lat) : 0;
+        if (has) {
+            long dt = t - pT;
+            if (dt <= 0 || step < MIN_STEP_KM) return;
+            if (dt < 120 && step * 1000 / dt > 70) return; // >250 km/h within two minutes: a GPS jump
+        }
+
+        // Stay detection: the anchor is where the current stay began.
+        SharedPreferences.Editor ed = prefs.edit();
+        if (!prefs.contains("anchorT")) {
+            putAnchor(ed, lng, lat, t);
+        } else {
+            double aLng = Double.longBitsToDouble(prefs.getLong("anchorLng", 0)), aLat = Double.longBitsToDouble(prefs.getLong("anchorLat", 0));
+            if (km(aLng, aLat, lng, lat) > DWELL_KM) {
+                ed.apply();
+                checkDwell(t); // left a spot: maybe ask about it
+                ed = prefs.edit();
+                putAnchor(ed, lng, lat, t);
+            }
+        }
+
+        // Today's distance, for the notification.
+        String today = day(t);
+        float kmToday = today.equals(prefs.getString("kmDay", "")) ? prefs.getFloat("kmToday", 0f) : 0f;
+        if (has && t - pT <= 3 * 3600 && today.equals(day(pT))) kmToday += (float) step;
+        ed.putString("kmDay", today).putFloat("kmToday", kmToday);
+        ed.putLong("lastLng", Double.doubleToRawLongBits(lng)).putLong("lastLat", Double.doubleToRawLongBits(lat)).putLong("lastT", t);
+        ed.apply();
+
+        append(lng + "," + lat + "," + t + "\n");
+        Listener l = listener;
+        if (l != null) l.onPoint(lng, lat, t);
+
+        long now = System.currentTimeMillis();
+        if (now - lastNotifUpdate > 60_000) {
+            lastNotifUpdate = now;
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            try {
+                nm.notify(NOTIF_TRACK, buildTrackingNotification());
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static void putAnchor(SharedPreferences.Editor ed, double lng, double lat, long t) {
+        ed.putLong("anchorLng", Double.doubleToRawLongBits(lng)).putLong("anchorLat", Double.doubleToRawLongBits(lat)).putLong("anchorT", t);
+    }
+
+    private void append(String line) {
+        synchronized (TrackerService.class) {
+            appendLocked(line);
+        }
+    }
+
+    private void appendLocked(String line) {
+        try (FileOutputStream out = new FileOutputStream(pendingFile(this), true)) {
+            out.write(line.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    // ---------- "are you here?" ----------
+
+    private void checkDwell(long nowSec) {
+        if (!prefs.contains("anchorT")) return;
+        long since = prefs.getLong("anchorT", 0);
+        if (nowSec - since < DWELL_SEC) return;
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(nowSec * 1000);
+        int h = c.get(Calendar.HOUR_OF_DAY);
+        if (h >= 23 || h < 6) return;
+        double lng = Double.longBitsToDouble(prefs.getLong("anchorLng", 0)), lat = Double.longBitsToDouble(prefs.getLong("anchorLat", 0));
+        String today = day(nowSec);
+        try {
+            // Already asked near here today?
+            JSONArray asked = new JSONArray(prefs.getString("asked", "[]")), keep = new JSONArray();
+            for (int i = 0; i < asked.length(); i++) {
+                JSONArray a = asked.getJSONArray(i);
+                if (!today.equals(day(a.getLong(2)))) continue;
+                keep.put(a);
+                if (km(a.getDouble(0), a.getDouble(1), lng, lat) < 0.3) return;
+            }
+            keep.put(new JSONArray().put(lng).put(lat).put(nowSec));
+            prefs.edit().putString("asked", keep.toString()).apply();
+
+            // Name it after the nearest planned place (≤300 m) or city (≤40 km); skip hotels and places already in today's journal.
+            JSONArray places = new JSONArray(prefs.getString("places", "[]"));
+            String title = "", place = "", planId = null;
+            double bestPlan = 0.3, bestCity = 40;
+            for (int i = 0; i < places.length(); i++) {
+                JSONObject p = places.getJSONObject(i);
+                double d = km(p.getDouble("lng"), p.getDouble("lat"), lng, lat);
+                String kind = p.optString("kind");
+                if ("stop".equals(kind)) {
+                    if (today.equals(p.optString("date")) && d < 0.25) return;
+                } else if ("plan".equals(kind)) {
+                    if (d <= bestPlan) {
+                        if ("stay".equals(p.optString("type"))) return;
+                        bestPlan = d;
+                        title = p.optString("name");
+                        planId = p.optString("id", null);
+                        if (!p.optString("place").isEmpty()) place = p.optString("place");
+                    }
+                } else if ("city".equals(kind) && d < bestCity) {
+                    bestCity = d;
+                    if (planId == null) place = p.optString("name");
+                }
+            }
+            if (title.isEmpty()) title = place;
+
+            Calendar s = Calendar.getInstance();
+            s.setTimeInMillis(since * 1000);
+            JSONObject ask = new JSONObject()
+                .put("lng", lng).put("lat", lat).put("title", title).put("place", place)
+                .put("date", day(since))
+                .put("time", String.format(Locale.US, "%02d:%02d", s.get(Calendar.HOUR_OF_DAY), s.get(Calendar.MINUTE)))
+                .put("at", System.currentTimeMillis() / 1000)
+                .put("tripId", prefs.getString("tripId", ""));
+            if (planId != null) ask.put("planId", planId);
+            prefs.edit().putString("ask", ask.toString()).apply();
+
+            Listener l = listener;
+            if (l != null && MainActivity.visible) {
+                l.onAsk(ask);
+                return;
+            }
+            String head = title.isEmpty() ? "נראה שעצרת כאן" : "נראה שאתה " + at(title);
+            notifyOpen(this, NOTIF_ASK, CH_MOMENTS, head, "להוסיף רגע ליומן? תמונה, כמה מילים – והמיקום כבר שמור.");
+        } catch (Exception ignored) {}
+    }
+
+    static String at(String name) {
+        char c = name.charAt(0);
+        return (c >= 0x0590 && c <= 0x05FF) ? "ב" + name : "ב-" + name;
+    }
+
+    // ---------- notifications ----------
+
+    static void channels(Context ctx) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(NOTIFICATION_SERVICE);
+        NotificationChannel t = new NotificationChannel(CH_TRACK, "מעקב מסלול", NotificationManager.IMPORTANCE_LOW);
+        t.setDescription("מופיעה כל זמן שהמסלול נרשם");
+        t.setShowBadge(false);
+        nm.createNotificationChannel(t);
+        NotificationChannel m = new NotificationChannel(CH_MOMENTS, "רגעים בדרך", NotificationManager.IMPORTANCE_HIGH);
+        m.setDescription("שאלה כשנראה שעצרת במקום: להוסיף רגע ליומן?");
+        nm.createNotificationChannel(m);
+    }
+
+    static int icon(Context ctx) {
+        int id = ctx.getResources().getIdentifier("ic_tracking", "drawable", ctx.getPackageName());
+        return id != 0 ? id : ctx.getApplicationInfo().icon;
+    }
+
+    static PendingIntent openApp(Context ctx, int code) {
+        Intent open = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (open == null) open = new Intent();
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(ctx, code, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification buildTrackingNotification() {
+        float kmToday = day(System.currentTimeMillis() / 1000).equals(prefs.getString("kmDay", "")) ? prefs.getFloat("kmToday", 0f) : 0f;
+        String text = String.format(Locale.US, "היום: %.1f ק״מ · ממשיך גם כשהמסך כבוי", kmToday);
+        PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, TrackerService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_TRACK) : new Notification.Builder(this);
+        b.setSmallIcon(icon(this))
+            .setContentTitle("יומן מסעות רושם את המסלול")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setColor(0xFFE0453A)
+            .setContentIntent(openApp(this, 1))
+            .addAction(new Notification.Action.Builder(null, "עצור מעקב", stop).build());
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return b.build();
+    }
+
+    static void notifyOpen(Context ctx, int id, String channel, String title, String text) {
+        channels(ctx);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(ctx, channel) : new Notification.Builder(ctx);
+        b.setSmallIcon(icon(ctx))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setColor(0xFFE0453A)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx, id));
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+        try {
+            ((NotificationManager) ctx.getSystemService(NOTIFICATION_SERVICE)).notify(id, b.build());
+        } catch (Exception ignored) {}
+    }
+
+    static void postResume(Context ctx, String text) {
+        notifyOpen(ctx, NOTIF_RESUME, CH_MOMENTS, "יומן מסעות", text);
+    }
+}

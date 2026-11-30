@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="capacitor_background_geolocation_notification_channel_name">מעקב מסלול</string>
-    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
-    <string name="capacitor_background_geolocation_notification_color">#FFC74A</string>
-</resources>

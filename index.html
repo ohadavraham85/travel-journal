@@ -288,6 +288,8 @@ html,body{margin:0}
 .chip.trk.bad{color:var(--orange);border-color:#ff9f4588;background:#0b1226b3}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
+.btn[hidden]{display:none}
+.isum svg{width:16px;height:16px;vertical-align:-3px}
 .steps{margin:0;padding-inline-start:20px;display:grid;gap:6px;color:var(--ink);font-weight:600;line-height:1.45}
 .jhead .tkm{display:inline-flex;align-items:center;gap:4px;color:var(--gold);font-size:.85rem;margin-inline-start:auto}
 .jhead .tkm svg{width:13px;height:13px}
@@ -553,7 +555,7 @@ async function boot(){
   await loadTrips();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking();
+  resumeTracking(); setTimeout(scanGallery,1500);
 }
 function currentTrip(){ const v=S.view; return v.name==="trip" ? S.trips.get(v.id) : null; }
 function route(){
@@ -994,6 +996,7 @@ async function startTracking(tripId,{silent=false}={}){
   await Store.putMeta("tracking",{tripId});
   if(!Track.watcher) addWatcher();
   refreshTrackUI(); if(!silent) toast("המעקב פועל ✓ אפשר לכבות את המסך");
+  if(!silent && !(await galleryState())) setTimeout(()=>enableGallery({quiet:true}),2500);  // first time: offer photo access too
 }
 async function stopTracking({silent=false}={}){
   const id=Track.watcher; Track.watcher=null;
@@ -1045,6 +1048,7 @@ function trackSheet(t){
     <p class="muted" style="margin:0">כשהמעקב דולק, הטלפון רושם את המסלול גם כשהמסך כבוי, והוא נצבע בזהב על המפה. תופיע התראה קבועה: כך אנדרואיד יודע לא לעצור את האפליקציה.</p>
     ${other?`<div class="isum"><span>המעקב פועל עכשיו בשביל "${esc(other.name)}". הפעלה כאן תעביר אותו לטיול הזה.</span></div>`:""}
     ${err}${sum}
+    <div class="isum" id="kgal"><span>${ico("cam")} <b>תמונות מהגלריה</b></span><span class="muted" style="font-weight:600">תמונות שמצלמים בטיול מצטרפות ליומן לבד: לעצירה מאותו יום ומקום, או לעצירה חדשה בשם המקום. בלי מיקום בתמונה – לפי המסלול.</span><span><button class="btn small" id="kgon" hidden>הפעל צירוף אוטומטי</button><button class="btn ghost small" id="kgoff" hidden>כבה</button> <button class="btn ghost small" id="kgnow" hidden>בדוק עכשיו</button></span></div>
     <ul class="steps">
       <li>לא לסגור את האפליקציה בהחלקה מרשימת האפליקציות האחרונות. זה עוצר את המעקב. מסך כבוי או מעבר לאפליקציה אחרת זה בסדר.</li>
       <li>בסמסונג, פעם אחת: הגדרות › אפליקציות › יומן מסעות › סוללה › <b>ללא הגבלה</b>.</li>
@@ -1052,8 +1056,85 @@ function trackSheet(t){
     <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap">${on?`<button class="btn danger" id="kstop">עצור מעקב</button>`:`<button class="btn" id="kstart">${ico("here")}הפעל מעקב</button>`}<button class="btn ghost" id="kset">הגדרות האפליקציה</button></div></div>`, root=>{
     const st=root.querySelector("#kstart"); if(st) st.onclick=()=>{ closeSheet(); startTracking(t.id); };
     const sp=root.querySelector("#kstop"); if(sp) sp.onclick=()=>{ closeSheet(); stopTracking(); };
+    galleryState().then(g=>{ const on=!!g?.on; root.querySelector("#kgon").hidden=on; root.querySelector("#kgoff").hidden=!on; root.querySelector("#kgnow").hidden=!on; });
+    root.querySelector("#kgon").onclick=async()=>{ if(await enableGallery()){ closeSheet(); toast("צירוף תמונות אוטומטי פועל ✓"); } };
+    root.querySelector("#kgoff").onclick=async()=>{ await disableGallery(); closeSheet(); };
+    root.querySelector("#kgnow").onclick=()=>{ closeSheet(); toast("בודק את הגלריה…"); scanGallery(); };
     root.querySelector("#kset").onclick=()=>nat("BackgroundGeolocation","openSettings").catch(()=>toast("לא הצלחתי לפתוח את ההגדרות"));
   });
+}
+
+/* ---------- Gallery: camera photos taken during a trip join the journal on their own (Android app only) ----------
+   Each new photo goes to a stop from the same day within ~400 m, or opens a new stop named after the
+   planned place / nearest city. Photos without GPS get their position from the recorded track. */
+const Gal = { busy:false, timer:null };
+const hhmm = d => `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+async function galleryState(){ return NATIVE ? (await Store.getMeta("autoPhotos").catch(()=>null)) : null; }
+async function enableGallery({quiet=false}={}){
+  let r; try{ r=await nat("Gallery","ensure"); }catch(e){ console.error(e); if(!quiet) toast("לא הצלחתי לבקש גישה לתמונות"); return false; }
+  if(!r.granted){ if(!quiet) toast("בלי גישה לתמונות אי אפשר לצרף אותן לבד. אפשר לאשר ב\"הגדרות האפליקציה\".",4500); return false; }
+  await Store.putMeta("autoPhotos",{on:true,since:Date.now()});
+  if(!r.location && !quiet) toast("אין גישה למיקום שבתמונות – אמקם אותן לפי המסלול המוקלט",4500);
+  scanGallery(); return true;
+}
+async function disableGallery(){ await Store.putMeta("autoPhotos",{on:false}); toast("צירוף תמונות אוטומטי כבוי"); }
+function nearestPlace(lat,lng,maxKm){
+  let best=null, bd=maxKm; for(const p of PLACES){ if(Math.abs(p[2]-lat)>1||Math.abs(p[3]-lng)>1.5) continue; const d=hav([lng,lat],[p[3],p[2]]); if(d<bd){ bd=d; best=p; } } return best;
+}
+function posFromTrack(items,date,sec){
+  const tr=items.find(i=>i.kind==="track"&&i.date===date&&!i.deleted); if(!tr?.pts?.length) return null;
+  let best=null, bd=900; for(const p of tr.pts){ const d=Math.abs(p[2]-sec); if(d<bd){ bd=d; best=p; } }  // within 15 minutes
+  return best?{lat:best[1],lng:best[0]}:null;
+}
+async function scanGallery(){
+  if(!NATIVE || Gal.busy || document.hidden) return;
+  const st=await galleryState(); if(!st?.on) return;
+  Gal.busy=true; let added=0;
+  try{
+    const today=todayStr(), done=new Set((await Store.getMeta("galleryDone"))||[]);
+    // Trips happening now or that ended in the last month.
+    const trips=[...S.trips.values()].filter(t=>t.start&&!t.deleted&&dayDiff(today,t.start)<=1&&dayDiff(t.end||t.start,today)<=30);
+    for(const t of trips){
+      const since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
+      let res; try{ res=await nat("Gallery","list",{since,until,limit:400}); }catch(e){ if(e?.code==="NOT_AUTHORIZED") await Store.putMeta("autoPhotos",{on:false}); throw e; }
+      const fresh=(res.photos||[]).filter(p=>!done.has(p.id)).slice(0,60); if(!fresh.length) continue;
+      const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map();
+      const have=new Set(items.filter(i=>i.kind==="stop").flatMap(s=>(s.photos||[]).map(a=>String(a.name||"").toLowerCase())));
+      for(const ph of fresh){
+        done.add(ph.id);
+        if(have.has(String(ph.name||"").toLowerCase())) continue;   // already added by hand
+        const when=new Date(ph.taken), date=ymd(when), time=hhmm(when);
+        const pos = ph.lat!=null ? {lat:+ph.lat.toFixed(6),lng:+ph.lng.toFixed(6)} : posFromTrack(items,date,Math.round(ph.taken/1000));
+        const mins = s => s.time ? Math.abs((+s.time.slice(0,2)*60+ +s.time.slice(3,5)) - (when.getHours()*60+when.getMinutes())) : 0;
+        const sameDay=items.filter(i=>i.kind==="stop"&&i.date===date);
+        let stop = pos
+          ? sameDay.filter(s=>s.lat!=null&&hav([s.lng,s.lat],[pos.lng,pos.lat])<=.4&&mins(s)<=240).sort((a,b)=>mins(a)-mins(b))[0]
+          : sameDay.filter(s=>mins(s)<=120).sort((a,b)=>mins(a)-mins(b))[0];
+        let blob;
+        try{ const r=await nat("Gallery","read",{id:ph.id,max:2000}); blob=await (await fetch(`data:${r.type};base64,${r.data}`)).blob(); }
+        catch(e){ console.error(e); continue; }
+        const fid=uid(); await Store.putBlob(fid,blob,"image/jpeg"); urlCache.set(fid,URL.createObjectURL(blob));
+        const ref={id:fid,type:"image/jpeg",name:ph.name||"photo.jpg"};
+        if(!stop){
+          const plan = pos ? plansOf(items).filter(p=>p.lat!=null).map(p=>[p,hav([p.lng,p.lat],[pos.lng,pos.lat])]).filter(x=>x[1]<=.3).sort((a,b)=>a[1]-b[1])[0]?.[0] : null;
+          const city = pos ? nearestPlace(pos.lat,pos.lng,40) : null;
+          stop={id:uid(),kind:"stop",title:plan?.title||city?.[0]||"רגע מהדרך",place:city?.[0]||plan?.place||"",date,time,text:"",lat:pos?.lat??null,lng:pos?.lng??null,photos:[],auto:true,createdAt:now};
+          items.push(stop);
+          if(plan&&!plan.done){ Object.assign(plan,{done:true,updatedAt:now}); touched.set(plan.id,plan); }
+        }
+        stop.photos=[...(stop.photos||[]),ref]; stop.updatedAt=now; touched.set(stop.id,stop); have.add(ref.name.toLowerCase()); added++;
+      }
+      if(touched.size){ await Store.putItems(t.id,[...touched.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; })); await touchTrip(t); }
+      await Store.putMeta("galleryDone",[...done]);
+      if(S.itemsFor===t.id) loadItems();
+    }
+  }catch(e){ console.error("gallery",e); }
+  finally{ Gal.busy=false; }
+  if(added) toast(`${added===1?"תמונה אחת נוספה":added+" תמונות נוספו"} ליומן מהגלריה ✓`);
+}
+if(NATIVE){
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(scanGallery,800); });
+  setInterval(scanGallery,3*60*1000);
 }
 
 /* ---------- Sheets ---------- */

@@ -24,13 +24,13 @@ jobs:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -46,8 +46,7 @@ jobs:
           npx cap add android
           npx capacitor-assets generate --android --iconBackgroundColor '#0B1226' --iconBackgroundColorDark '#0B1226' --splashBackgroundColor '#0B1226' --splashBackgroundColorDark '#0B1226'
           cp -r overlay/. android/
-          # Every build gets a higher version number, so Android installs it as an update.
-          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
+          node patch-android.mjs ${{ github.run_number }}
           npx cap sync android
 
       - name: Build

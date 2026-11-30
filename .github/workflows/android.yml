@@ -51,7 +51,7 @@ jobs:
       - name: Android project
         run: |
           npx cap add android
-          npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#FFFFFF' --splashBackgroundColor '#FFFFFF' --splashBackgroundColorDark '#FFFFFF'
+          npx capacitor-assets generate --android --iconBackgroundColor '#4F7A3A' --iconBackgroundColorDark '#4F7A3A' --splashBackgroundColor '#FAF8F2' --splashBackgroundColorDark '#FAF8F2'
           cp -r overlay/. android/
           node patch-android.mjs ${{ github.run_number }} "$CHANNEL"
           npx cap sync android
@@ -82,12 +82,13 @@ jobs:
           # native side (Java, plugins, config) this web code needs; when it changes, a new APK must be installed.
           # Native side = what ends up in the APK besides the web code: our Java, the generated manifest and Gradle file
           # (without the version lines), the Capacitor config and plugin versions. Web-only changes keep minApk.
-          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java capacitor.config.json android/app/src/main/AndroidManifest.xml; grep -v -E "versionCode|versionName" android/app/build.gradle; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
+          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java overlay/app/src/main/res/drawable/*.xml assets/icon-only.png capacitor.config.json android/app/src/main/AndroidManifest.xml; grep -v -E "versionCode|versionName" android/app/build.gradle; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
           PREV=$(gh release download "$TAG" -p version.json -O - 2>/dev/null || echo '{}')
-          # hashVersion 3 = this formula. Moving from an older formula keeps the previous minApk (native code unchanged since).
-          MIN=$(echo "$PREV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};const same=j.hashVersion===3?j.nativeHash===process.argv[1]:!!j.minApk;console.log(same&&j.minApk?j.minApk:process.argv[2])})' "$HASH" "${{ github.run_number }}")
+          # The launcher and notification icons count too (they only change with a new APK). hashVersion 4 = this formula;
+          # a different formula counts as changed.
+          MIN=$(echo "$PREV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};const same=j.hashVersion===4&&j.nativeHash===process.argv[1];console.log(same&&j.minApk?j.minApk:process.argv[2])})' "$HASH" "${{ github.run_number }}")
           (cd www && zip -qr ../www.zip .)
-          echo "{\"web\":${{ github.run_number }},\"minApk\":$MIN,\"nativeHash\":\"$HASH\",\"hashVersion\":3}" > version.json
+          echo "{\"web\":${{ github.run_number }},\"minApk\":$MIN,\"nativeHash\":\"$HASH\",\"hashVersion\":4}" > version.json
           cat version.json
 
       - uses: actions/upload-artifact@v4

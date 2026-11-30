@@ -1,7 +1,7 @@
 {
   "name": "travel-journal-android",
   "private": true,
-  "description": "Android wrapper for the travel journal: the same index.html, plus background GPS tracking.",
+  "description": "Android app for the travel journal: the same index.html, plus native route tracking, gallery import and live updates.",
   "dependencies": {
     "@capacitor-community/file-opener": "8.0.1",
     "@capacitor/android": "8.3.7",

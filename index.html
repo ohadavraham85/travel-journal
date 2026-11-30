@@ -678,7 +678,9 @@ function renderTripBody(){
   $("#daypills").innerHTML = dates.length>1 ? `<button aria-pressed="${!S.dayFilter}" data-df="">כל הימים</button>`+dates.map(d=>{ const n=t.start?dayDiff(t.start,d)+1:null; return `<button style="--c:${dayColor(t,d)}" aria-pressed="${S.dayFilter===d}" data-df="${d}">${n>0?`יום ${n}`:esc(fmtShort.format(parseD(d)))}</button>`; }).join("") : "";
   $("#daypills").querySelectorAll("[data-df]").forEach(b=>b.onclick=()=>{ S.dayFilter=b.dataset.df||null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); });
   S.map.setData(stopPoints(), planPoints(), t, trackList());
-  if(S.itemsLoaded && !S.fitted){ S.fitted=true; S.map.animateNext=true; fitTrip(false); }
+  // Fit once on open, and again the first time something appears on an empty map (e.g. the first tracked points).
+  const hasPts=stopPoints().length+planPoints().length+trackList().length>0;
+  if(S.itemsLoaded && (!S.fitted || (!S.hadPts && hasPts))){ S.fitted=true; S.hadPts=hasPts; S.map.animateNext=true; fitTrip(false); }
   const cnt={plan:st.places, journal:st.stops, docs:S.items.filter(i=>i.kind==="doc").length, check:S.items.filter(i=>i.kind==="check").length};
   const tabs=[["plan","תכנון"],["journal","יומן"],["docs","מסמכים"],["check","רשימות"]];
   $("#tabs").innerHTML=tabs.map(([k,l])=>`<button class="tab" role="tab" id="tab-${k}" aria-selected="${S.tab===k}" data-tab="${k}">${l}<span class="n">${cnt[k]||""}</span></button>`).join("");

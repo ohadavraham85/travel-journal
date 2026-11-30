@@ -793,7 +793,7 @@ function homeHTML(){
   const today=todayStr();
   const upcoming=all.filter(t=>!t.end||t.end>=today).sort((a,b)=>(a.start||"9").localeCompare(b.start||"9"));
   const past=all.filter(t=>t.end&&t.end<today).sort((a,b)=>(b.start||"").localeCompare(a.start||""));
-  const top=`<div class="wrap"><div class="topbar"><div class="logo">${logoSvg()}<span>יומן מסעות</span></div></div>`;
+  const top=`<div class="wrap"><div class="topbar"><div class="logo">${logoSvg()}<span>יומן מסעות</span></div>${CHANNEL==="preview"?`<span class="chip" style="background:var(--olive);color:#fff;border-color:transparent">גרסת בדיקה</span>`:""}</div>`;
   if(!S.ready) return top+`<div class="loading">אוסף את הטיולים…</div></div>`;
   const apkBanner = S.apkUpdate ? `<a class="isum" href="${APK_URL}" style="margin-top:12px;text-decoration:none;color:var(--ink)"><b>${ico("down")} יש גרסה חדשה של האפליקציה</b><span class="muted">העדכון הזה צריך התקנה (פעם אחת). לחץ כדי להוריד, ואז "עדכן". הנתונים נשמרים.</span></a>` : "";
   const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button></div>`;
@@ -1106,7 +1106,9 @@ async function exportTrip(t){
 
 /* ---------- Android app (Capacitor) bridge. In a browser NATIVE is false and none of this runs. ---------- */
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
-const APK_URL = "https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/travel-journal.apk";
+// "latest" = the released app; "preview" = the test app (installed beside it) that gets every change first.
+const CHANNEL = window.CHANNEL || "latest";
+const APK_URL = `https://github.com/ohadavraham85/travel-journal/releases/download/android-${CHANNEL}/travel-journal.apk`;
 const nat = (plugin,method,opts={}) => window.Capacitor.nativePromise(plugin,method,opts);
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
 async function nativeFile(blob,name){
@@ -1389,7 +1391,7 @@ if(NATIVE){
    installed APK has the native parts it needs (minApk), unpacks it into app storage and switches to it: no
    reinstall, same storage (journal data, permissions) as before. A new APK resets to its own bundled copy. */
 const WEB_BUILD = window.WEB_BUILD || 0;
-const RELEASE = "https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/";
+const RELEASE = `https://github.com/ohadavraham85/travel-journal/releases/download/android-${CHANNEL}/`;
 async function httpGet(file,type){
   const r=await nat("CapacitorHttp","request",{url:RELEASE+file,method:"GET",responseType:type,headers:{"Cache-Control":"no-cache"},connectTimeout:15000,readTimeout:60000});
   if(r.status!==200) throw new Error(`${file}: HTTP ${r.status}`); return r.data;

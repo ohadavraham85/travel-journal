@@ -1,6 +1,8 @@
-# Builds the Android app (the same index.html, wrapped with Capacitor, plus background GPS tracking)
-# and publishes the APK to the "android-latest" release, so the phone can always download it from one fixed link:
-# https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/travel-journal.apk
+# Builds the Android app (the same index.html, wrapped with Capacitor, plus native route tracking) on two channels:
+# - preview: every push to a work branch → the test app "יומן מסעות · בדיקה", installed beside the real one:
+#   https://github.com/ohadavraham85/travel-journal/releases/download/android-preview/travel-journal.apk
+# - latest: main, or a commit marked [release] → the real app (and its automatic updates):
+#   https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/travel-journal.apk
 name: Android APK
 
 on:
@@ -13,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-apk
+  group: android-apk-${{ github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[release]') }}
   cancel-in-progress: true
 
 jobs:
@@ -35,18 +37,23 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Channel
+        run: |
+          if [ "${{ github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[release]') }}" = "true" ]; then CH=latest; else CH=preview; fi
+          echo "CHANNEL=$CH" >> "$GITHUB_ENV"; echo "TAG=android-$CH" >> "$GITHUB_ENV"; echo "channel: $CH"
+
       - name: Install
         run: npm ci
 
       - name: Web files into www/
-        run: node prepare-www.mjs ${{ github.run_number }}
+        run: node prepare-www.mjs ${{ github.run_number }} "$CHANNEL"
 
       - name: Android project
         run: |
           npx cap add android
           npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#FFFFFF' --splashBackgroundColor '#FFFFFF' --splashBackgroundColorDark '#FFFFFF'
           cp -r overlay/. android/
-          node patch-android.mjs ${{ github.run_number }}
+          node patch-android.mjs ${{ github.run_number }} "$CHANNEL"
           npx cap sync android
 
       - name: Build
@@ -73,13 +80,14 @@ jobs:
         run: |
           # The app downloads www.zip by itself when version.json says it's newer. minApk = the first build whose
           # native side (Java, plugins, config) this web code needs; when it changes, a new APK must be installed.
-          # Native side = our Java, the Capacitor config and patches, and the Capacitor plugin versions (not web-only libraries).
-          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java capacitor.config.json patch-android.mjs; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
-          PREV=$(gh release download android-latest -p version.json -O - 2>/dev/null || echo '{}')
-          # hashVersion 2 = this formula; switching formulas from build 10 (same native code) keeps its minApk.
-          MIN=$(echo "$PREV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};const same=j.hashVersion===2?j.nativeHash===process.argv[1]:!!j.minApk;console.log(same&&j.minApk?j.minApk:process.argv[2])})' "$HASH" "${{ github.run_number }}")
+          # Native side = what ends up in the APK besides the web code: our Java, the generated manifest and Gradle file
+          # (without the version lines), the Capacitor config and plugin versions. Web-only changes keep minApk.
+          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java capacitor.config.json android/app/src/main/AndroidManifest.xml; grep -v -E "versionCode|versionName" android/app/build.gradle; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
+          PREV=$(gh release download "$TAG" -p version.json -O - 2>/dev/null || echo '{}')
+          # hashVersion 3 = this formula. Moving from an older formula keeps the previous minApk (native code unchanged since).
+          MIN=$(echo "$PREV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};const same=j.hashVersion===3?j.nativeHash===process.argv[1]:!!j.minApk;console.log(same&&j.minApk?j.minApk:process.argv[2])})' "$HASH" "${{ github.run_number }}")
           (cd www && zip -qr ../www.zip .)
-          echo "{\"web\":${{ github.run_number }},\"minApk\":$MIN,\"nativeHash\":\"$HASH\",\"hashVersion\":2}" > version.json
+          echo "{\"web\":${{ github.run_number }},\"minApk\":$MIN,\"nativeHash\":\"$HASH\",\"hashVersion\":3}" > version.json
           cat version.json
 
       - uses: actions/upload-artifact@v4
@@ -87,17 +95,17 @@ jobs:
           name: travel-journal-apk
           path: native/travel-journal.apk
 
-      # Only a commit marked [release] (or main) reaches the phone; other pushes just build and test.
-      - name: Publish to the android-latest release
-        if: github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[release]')
+      # preview → the test app; latest (main or a [release] commit) → the real app.
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$CHANNEL" = latest ]; then TITLE="יומן מסעות לאנדרואיד"; else TITLE="יומן מסעות לאנדרואיד – גרסת בדיקה"; fi
           NOTES="גרסה 1.${{ github.run_number }} · נבנתה מ-${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
-          if gh release view android-latest >/dev/null 2>&1; then
-            gh release edit android-latest --title "יומן מסעות לאנדרואיד" --notes "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease=$([ "$CHANNEL" = preview ] && echo true || echo false)
           else
-            gh release create android-latest --title "יומן מסעות לאנדרואיד" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create "$TAG" --title "$TITLE" --notes "$NOTES" --target "$GITHUB_SHA" $([ "$CHANNEL" = preview ] && echo --prerelease)
           fi
-          gh release upload android-latest travel-journal.apk www.zip --clobber
-          gh release upload android-latest version.json --clobber   # last: only announce what is already uploaded
+          gh release upload "$TAG" travel-journal.apk www.zip --clobber
+          gh release upload "$TAG" version.json --clobber   # last: only announce what is already uploaded

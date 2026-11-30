@@ -36,6 +36,7 @@ for (const [url, mod] of LIBS) {
 }
 // The build number lets the app tell whether a newer web bundle exists (live updates).
 const build = Number(process.argv[2] || 0);
-html = html.replace("<script ", `<script>window.WEB_BUILD=${build};</script>\n<script `);
+const channel = process.argv[3] === "preview" ? "preview" : "latest";
+html = html.replace("<script ", `<script>window.WEB_BUILD=${build};window.CHANNEL="${channel}";</script>\n<script `);
 await writeFile(join(www, "index.html"), html);
 console.log("www ready:", COPY.join(", "), "+ vendor/");

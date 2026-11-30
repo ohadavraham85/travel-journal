@@ -82,7 +82,7 @@ jobs:
           # native side (Java, plugins, config) this web code needs; when it changes, a new APK must be installed.
           # Native side = what ends up in the APK besides the web code: our Java, the generated manifest and Gradle file
           # (without the version lines), the Capacitor config and plugin versions. Web-only changes keep minApk.
-          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java overlay/app/src/main/res/drawable/*.xml assets/icon-only.png capacitor.config.json android/app/src/main/AndroidManifest.xml; grep -v -E "versionCode|versionName" android/app/build.gradle; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
+          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java overlay/app/src/main/res/drawable/*.xml assets/*.png capacitor.config.json android/app/src/main/AndroidManifest.xml; grep -v -E "versionCode|versionName" android/app/build.gradle; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
           PREV=$(gh release download "$TAG" -p version.json -O - 2>/dev/null || echo '{}')
           # The launcher and notification icons count too (they only change with a new APK). hashVersion 4 = this formula;
           # a different formula counts as changed.

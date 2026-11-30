@@ -941,7 +941,7 @@ if(NATIVE) document.addEventListener("click",e=>{
 /* ---------- Route tracking (Android app only) ----------
    A foreground service (the "tracking" notification) keeps GPS running with the screen off; that is the
    one thing a browser can't do. Fixes are buffered and written to one "track" item per day. */
-const Track = { tripId:null, watcher:null, buf:[], last:null, timer:null, retries:0, err:null };
+const Track = { tripId:null, watcher:null, buf:[], last:null, timer:null, retries:0, err:null, notif:true };
 const dateOfTs = sec => ymd(new Date(sec*1000));
 function trackingFor(tripId){ return !!Track.tripId && Track.tripId===tripId; }
 function onFix(l){
@@ -997,6 +997,8 @@ async function startTracking(tripId,{silent=false}={}){
   // Continue today's line from where it ended (an app restart shouldn't add a jump).
   try{ const it=await Store.getItem(tripId,"trk-"+todayStr()); Track.last=it?.pts?.length?it.pts[it.pts.length-1]:null; }catch(e){ Track.last=null; }
   await Store.putMeta("tracking",{tripId});
+  // Ask for notifications first: the service posts its notification (and status-bar icon) once, when it starts.
+  try{ Track.notif=(await nat("Notify",silent?"status":"ensure")).granted!==false; }catch(e){ Track.notif=true; }
   if(!Track.watcher) addWatcher();
   refreshTrackUI(); if(!silent) toast("המעקב פועל ✓ אפשר לכבות את המסך");
   if(!silent && !(await galleryState())) setTimeout(()=>enableGallery({quiet:true}),2500);  // first time: offer photo access too
@@ -1050,9 +1052,10 @@ function trackSheet(t){
   openSheet(`<div id="trksheet"></div><h2>מעקב מסלול</h2>
     <p class="muted" style="margin:0">כשהמעקב דולק, הטלפון רושם את המסלול גם כשהמסך כבוי, והוא נצבע בזהב על המפה. תופיע התראה קבועה: כך אנדרואיד יודע לא לעצור את האפליקציה.</p>
     ${other?`<div class="isum"><span>המעקב פועל עכשיו בשביל "${esc(other.name)}". הפעלה כאן תעביר אותו לטיול הזה.</span></div>`:""}
-    ${err}${sum}
+    ${err}${on&&!Track.notif?`<div class="isum"><span class="bad">אין הרשאת התראות, ולכן סמל המעקב לא מופיע בשורה העליונה (המעקב עצמו עובד). להפעלה: "הגדרות האפליקציה" › התראות › הפעל, ואז עצור והפעל את המעקב מחדש.</span></div>`:""}${sum}
     <div class="isum" id="kgal"><span>${ico("cam")} <b>תמונות מהגלריה</b></span><span class="muted" style="font-weight:600">תמונות שמצלמים בטיול מצטרפות ליומן לבד: לעצירה מאותו יום ומקום, או לעצירה חדשה בשם המקום. בלי מיקום בתמונה – לפי המסלול.</span><span><button class="btn small" id="kgon" hidden>הפעל צירוף אוטומטי</button><button class="btn ghost small" id="kgoff" hidden>כבה</button> <button class="btn ghost small" id="kgnow" hidden>בדוק עכשיו</button></span></div>
     <ul class="steps">
+      <li>כשהמעקב פועל, מופיע בשורה העליונה של הטלפון סמל של קו עם שתי נקודות, וכשמושכים למטה רואים את ההתראה "יומן מסעות רושם את המסלול".</li>
       <li>לא לסגור את האפליקציה בהחלקה מרשימת האפליקציות האחרונות. זה עוצר את המעקב. מסך כבוי או מעבר לאפליקציה אחרת זה בסדר.</li>
       <li>בסמסונג, פעם אחת: הגדרות › אפליקציות › יומן מסעות › סוללה › <b>ללא הגבלה</b>.</li>
     </ul>

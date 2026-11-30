@@ -1,5 +1,5 @@
 // Service worker: precaches the app shell, geo data and libraries so the app opens with no connection.
-const VERSION = "tj-v2";
+const VERSION = "tj-v3";
 const RUNTIME = "tj-runtime-v1";
 const SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",
   "./geo/countries-50m.json", "./geo/num2a2.json", "./geo/places.json"];
@@ -8,6 +8,8 @@ const LIBS = [
   "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js",
   "https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js",
   "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
 ];
 const RUNTIME_HOSTS = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com", "basemaps.cartocdn.com"];
 

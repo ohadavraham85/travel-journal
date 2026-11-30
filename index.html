@@ -8,6 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
@@ -25,14 +26,19 @@
   --f-hand:var(--f-body); --f-display:var(--f-body);
   --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
   --r:18px;
+  /* Safe areas: the Android app gets them from Capacitor as --safe-area-inset-* (its WebView reports env() as 0). */
+  --sa-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));
+  --sa-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));
+  --sa-left:var(--safe-area-inset-left,env(safe-area-inset-left,0px));
+  --sa-right:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
   --shadow:0 1px 2px #1b1f2414,0 4px 16px #1b1f240f;
   --shadow-lg:0 2px 6px #1b1f241a,0 16px 40px #1b1f241f;
 }
 *{box-sizing:border-box}
 html,body{background:var(--bg);margin:0}
 body{color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.55;direction:rtl;padding-block:0 110px;overflow-x:hidden;-webkit-font-smoothing:antialiased}
-.wrap{max-width:900px;margin-inline:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-.band{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:900px;margin-inline:auto;padding-left:max(16px,var(--sa-left));padding-right:max(16px,var(--sa-right))}
+.band{padding-left:max(16px,var(--sa-left));padding-right:max(16px,var(--sa-right))}
 h1,h2,h3,h4{margin:0;line-height:1.15;text-wrap:balance}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -41,7 +47,7 @@ a{color:var(--accent)}
 .mono{font-family:var(--f-mono);font-size:.8em;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}
 .sky{display:none}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:var(--bg)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-index:60;background:var(--bg)}
 
 .btn{border:0;border-radius:999px;padding:11px 20px;font-weight:600;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;gap:8px;white-space:nowrap;box-shadow:0 4px 14px #e0453a40;text-decoration:none}
 .btn svg{width:18px;height:18px}
@@ -60,7 +66,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .chip.lock{color:var(--muted)}
 .chip svg{width:14px;height:14px}
 
-.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;display:flex;align-items:center;gap:10px;padding-block:12px}
+.topbar{position:sticky;top:var(--sa-top);z-index:30;display:flex;align-items:center;gap:10px;padding-block:12px}
 .wrap>.topbar{background:#ffffffeb;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.25rem;line-height:1}
 .home-hero{padding-block:14px 4px}
@@ -111,9 +117,18 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .stamp::before{content:"📍 ";}
 
 .mapbox{position:relative;height:min(52vh,460px);margin-top:16px;border-radius:20px;overflow:hidden;background:var(--sea);box-shadow:var(--shadow)}
-@media (max-width:620px){.mapbox{border-radius:0;margin-inline:calc(-1 * max(16px,env(safe-area-inset-left,0px)))}}
+@media (max-width:620px){.mapbox{border-radius:0;margin-inline:calc(-1 * max(16px,var(--sa-left)))}}
 .map{position:absolute;inset:0;touch-action:none}
-.map svg{width:100%;height:100%;display:block;background:var(--sea);direction:ltr}
+.map:not(.leaflet-container)>svg{width:100%;height:100%;display:block;background:var(--sea);direction:ltr}
+.map.leaflet-container{z-index:0;direction:ltr;background:var(--sea);font-family:var(--f-body)}
+.leaflet-container .leaflet-control-attribution{font-size:10px;background:#ffffffcc}
+.mk{background:none;border:0}
+.mkph{width:42px;height:42px;border-radius:50%;border:3px solid #fff;overflow:hidden;background:var(--accent);box-shadow:0 2px 8px #0005}
+.mkph img{width:100%;height:100%;object-fit:cover;display:block}
+.mknum{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;border:2.5px solid #fff;display:grid;place-items:center;font:700 12px var(--f-body);box-shadow:0 2px 6px #0004}
+.mkph.last,.mknum.last{outline:3px solid #e0453a55;outline-offset:2px}
+.mtip{font:600 12px var(--f-body);padding:2px 8px;border-radius:8px;border:0;box-shadow:var(--shadow);direction:rtl}
+.mtip::before{display:none}
 .land path{fill:var(--land);stroke:var(--border);stroke-width:.7;vector-effect:non-scaling-stroke}
 .land path.hi{fill:var(--land-hi)}
 .cdot{fill:var(--dim)}
@@ -139,7 +154,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .mpop h4{font-weight:700;font-size:1.02rem;padding-inline-end:28px}
 .mpop .x{position:absolute;top:6px;inset-inline-end:8px;border:0;background:#0007;color:#fff;border-radius:50%;width:28px;height:28px}
 
-.tabs{position:sticky;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:20;display:flex;gap:2px;margin-top:20px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none;background:var(--bg2)!important;border:1px solid var(--line)!important;backdrop-filter:none!important}
+.tabs{position:sticky;top:calc(var(--sa-top) + 8px);z-index:20;display:flex;gap:2px;margin-top:20px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none;background:var(--bg2)!important;border:1px solid var(--line)!important;backdrop-filter:none!important}
 .tab{flex:1;border:0;background:none;padding:9px 12px;border-radius:10px;font-weight:600;color:var(--muted);white-space:nowrap;display:flex;gap:6px;align-items:center;justify-content:center}
 .tab[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
 .tab .n{font-size:.72rem;color:var(--dim)}
@@ -251,9 +266,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .addrow{display:flex;gap:8px;margin-top:10px}
 .addrow input{flex:1;min-width:0}
 
-.fab{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:25;padding:14px 24px;font-size:1.02rem;box-shadow:0 8px 24px #e0453a55}
+.fab{position:fixed;bottom:calc(22px + var(--sa-bottom));left:50%;transform:translateX(-50%);z-index:25;padding:14px 24px;font-size:1.02rem;box-shadow:0 8px 24px #e0453a55}
 .scrim{position:fixed;inset:0;background:#1b1f2466;z-index:40;display:flex;align-items:flex-end;justify-content:center}
-.sheet{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px max(18px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-right,0px));display:grid;gap:12px;box-shadow:var(--shadow-lg)}
+.sheet{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px max(18px,var(--sa-left)) calc(18px + var(--sa-bottom)) max(18px,var(--sa-right));display:grid;gap:12px;box-shadow:var(--shadow-lg)}
 @media (min-width:700px){.scrim{align-items:center}.sheet{border-radius:22px;max-height:88vh}}
 .sheet h2{font-weight:700;font-size:1.45rem;color:var(--ink)}
 .f{display:grid;gap:4px}
@@ -284,12 +299,12 @@ textarea{min-height:90px;resize:vertical}
 .filebtn input{display:none}
 .switch{display:flex;align-items:center;gap:12px;background:var(--bg2);border-radius:14px;padding:12px 14px}
 .switch input{width:22px;height:22px;accent-color:var(--accent);flex:none}
-.sheet-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));background:#fff;padding-block:12px;border-top:1px solid var(--line)}
-.toast{position:fixed;bottom:calc(92px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;z-index:80;font-weight:500;max-width:calc(100% - 32px);box-shadow:var(--shadow-lg)}
+.sheet-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;position:sticky;bottom:calc(-18px - var(--sa-bottom));background:#fff;padding-block:12px;border-top:1px solid var(--line)}
+.toast{position:fixed;bottom:calc(92px + var(--sa-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;z-index:80;font-weight:500;max-width:calc(100% - 32px);box-shadow:var(--shadow-lg)}
 .lightbox{position:fixed;inset:0;background:#000f;z-index:90;display:grid;place-items:center}
 .lightbox img{max-width:100vw;max-height:86vh;object-fit:contain}
 .lightbox .lb{position:absolute;color:#fff;background:#ffffff22;border:0;border-radius:50%;width:46px;height:46px;font-size:22px}
-.lightbox .cap{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom,0px));inset-inline:16px;text-align:center;color:#fff;font-weight:500}
+.lightbox .cap{position:absolute;bottom:calc(18px + var(--sa-bottom));inset-inline:16px;text-align:center;color:#fff;font-weight:500}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .25s cubic-bezier(.2,.9,.3,1.1)}@keyframes up{from{transform:translateY(40px);opacity:.4}}}
 .hometools{margin-top:28px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .here{display:flex;gap:8px;flex-wrap:wrap}
@@ -302,12 +317,17 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk.bad{color:var(--orange)}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
+.trkdays{display:grid;gap:6px}
+.trkday{display:flex;align-items:center;gap:10px;background:var(--bg2);border-radius:12px;padding:8px 12px}
+.trkday span:first-child{flex:1;min-width:0}
+.trkday .lnk{padding:4px 10px}
 .steps{margin:0;padding-inline-start:20px;display:grid;gap:6px;color:var(--ink);line-height:1.5}
 </style>
 </head>
 <body>
 <div id="app"><div class="loading">פותח את היומן…</div></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js"></script>
@@ -386,7 +406,7 @@ const countryCache = new Map();
 function countryAt(lng,lat){ const k=lng.toFixed(3)+","+lat.toFixed(3); if(countryCache.has(k)) return countryCache.get(k); let r=null; for(const f of COUNTRIES){ if(d3.geoContains(f,[lng,lat])){ r=f; break; } } countryCache.set(k,r); return r; }
 
 let clipN=0;
-class TripMap {
+class SvgMap {
   constructor(host, opts={}){
     this.host=host; this.opts=opts; host.classList.add("map");
     this.svg=d3.select(host).append("svg").attr("role","img").attr("aria-label","מפת המסלול");
@@ -493,6 +513,73 @@ class TripMap {
   }
   destroy(){ this.ro.disconnect(); this.svg.remove(); }
 }
+
+/* ---------- Street map (Leaflet + CARTO Voyager tiles) ----------
+   Same interface as SvgMap. Country shapes sit under the tiles, so with no connection (tiles missing) the
+   route, places and photos still show on a plain map of countries. */
+const zoomOfK = (w,k) => Math.max(2, Math.min(18, Math.log2(Math.max(1,w)*k/256)));
+class LeafMap {
+  constructor(host, opts={}){
+    this.host=host; this.opts=opts; host.classList.add("map");
+    this.stops=[]; this.plans=[]; this.tracks=[]; this.trip=null; this.animateNext=false;
+    const m=this.m=L.map(host,{zoomControl:false,attributionControl:true,worldCopyJump:true,minZoom:2,maxZoom:18,zoomSnap:.25,wheelPxPerZoomLevel:90});
+    m.attributionControl.setPrefix(false);
+    m.createPane("land").style.zIndex=150;
+    this.land=L.geoJSON({type:"FeatureCollection",features:COUNTRIES},{pane:"land",interactive:false,renderer:L.canvas({pane:"land"}),style:()=>({color:"#CFCAC0",weight:.7,fillColor:"#EFEDE8",fillOpacity:1})}).addTo(m);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:19,detectRetina:false,
+      attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'}).addTo(m);
+    this.lines=L.layerGroup().addTo(m); this.marks=L.layerGroup().addTo(m);
+    m.on("moveend",()=>this.opts.onMove&&this.opts.onMove(this.center()));
+    m.on("click",()=>this.opts.onBlank&&this.opts.onBlank());
+    m.on("zoomend",()=>this.labels());
+    m.setView([35,15],2,{animate:false});
+    this.ro=new ResizeObserver(()=>m.invalidateSize({pan:false})); this.ro.observe(host);
+  }
+  setData(stops, plans, trip, tracks=[]){
+    this.stops=stops; this.plans=plans; this.trip=trip; this.tracks=tracks;
+    const hi=new Set(); for(const s of [...stops,...plans]){ const c=countryAt(s.lng,s.lat); if(c) hi.add(c.id); }
+    for(const p of sampleTrack(tracks,40)){ const c=countryAt(p[0],p[1]); if(c) hi.add(c.id); }
+    this.land.setStyle(f=>({color:"#CFCAC0",weight:.7,fillColor:hi.has(f.id)?"#FBEDEA":"#EFEDE8",fillOpacity:1}));
+    this.draw();
+  }
+  draw(){
+    const L_=this.lines, M=this.marks; L_.clearLayers(); M.clearLayers();
+    const ll=p=>[p.lat,p.lng];
+    // Plan: dashed line per day, in the day's colour.
+    for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
+      L.polyline([ll(a),ll(b)],{color:dayColor(this.trip,b.date),weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
+    // The real route: recorded tracks, or a line through the stops on days without one.
+    const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E0453A",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
+    for(const tr of this.tracks){ let seg=[], prev=null;
+      for(const p of tr.pts){ if(prev&&p[2]-prev[2]>10800){ route(seg); seg=[]; } seg.push([p[1],p[0]]); prev=p; }   // a 3h gap (flight, phone off) breaks the line
+      route(seg); }
+    const tracked=new Set(this.tracks.map(t=>t.date));
+    route(this.stops.filter(p=>!tracked.has(p.date)).map(ll));
+    // Markers: planned places as coloured dots, journal stops as photos (or numbers) on top.
+    for(const p of this.plans){
+      const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:dayColor(this.trip,p.date),fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
+      mk.on("click",()=>this.opts.onMarker&&this.opts.onMarker(p)); }
+    this.stops.forEach((p,i)=>{
+      const ph=p.photos?.find(a=>assetSrc(a)), last=i===this.stops.length-1;
+      const html = ph ? `<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt=""></div>` : `<div class="mknum${last?" last":""}">${i+1}</div>`;
+      const mk=L.marker(ll(p),{icon:L.divIcon({className:"mk",html,iconSize:ph?[42,42]:[28,28]}),zIndexOffset:last?1000:i,bubblingMouseEvents:false,keyboard:false}).addTo(M);
+      mk.bindTooltip(esc(p.title||p.place||""),{direction:"top",offset:[0,ph?-20:-14],className:"mtip",permanent:true,opacity:1});
+      mk.on("click",()=>this.opts.onMarker&&this.opts.onMarker(p)); });
+    this.labels();
+  }
+  labels(){ const show=this.m.getZoom()>=14; this.marks.eachLayer(l=>{ const t=l.getTooltip&&l.getTooltip(); if(t){ const el=t.getElement&&t.getElement(); if(el) el.style.display=show?"":"none"; } }); }
+  center(){ const c=this.m.getCenter().wrap(); return {lng:c.lng,lat:c.lat}; }
+  centerOn(c,k,animate=true){ this.m.setView([c.lat,c.lng],zoomOfK(this.host.clientWidth,k||900),{animate}); }
+  fit(pts,opt={}){
+    if(!pts.length){ this.m.setView([35,15],2,{animate:false}); return; }
+    if(pts.length===1||opt.k) return this.centerOn({lng:pts[0][0],lat:pts[0][1]}, opt.k||900, opt.animate!==false);
+    const b=L.latLngBounds(pts.map(p=>[p[1],p[0]])), pad=opt.pad||36;
+    this.m.fitBounds(b,{paddingTopLeft:[pad,opt.padTop||56],paddingBottomRight:[pad,pad],maxZoom:16,animate:opt.animate!==false});
+  }
+  destroy(){ this.ro.disconnect(); this.m.remove(); this.host.innerHTML=""; }
+}
+// Leaflet comes from a CDN on the web; if it couldn't load (first visit offline) the vector map still works.
+const TripMap = window.L ? LeafMap : SvgMap;
 
 /* ---------- Local store: IndexedDB. Every trip, item and file lives on the device first. ----------
    trips  {id, ...Trip}            items {tripId, id, ...Item}   (deleted:true = tombstone)
@@ -694,7 +781,7 @@ function renderTripBody(){
 }
 function bindCommon(p){
   p.querySelectorAll("[data-more]").forEach(b=>b.onclick=()=>{ const el=b.previousElementSibling; const o=el.classList.toggle("open"); b.textContent=o?"פחות":"עוד"; });
-  p.querySelectorAll("[data-onmap]").forEach(b=>b.onclick=()=>{ const it=S.items.find(i=>i.id===b.dataset.onmap); $(".mapbox").scrollIntoView({behavior:"smooth",block:"start"}); S.map.centerOn({lng:it.lng,lat:it.lat},2200,true); setTimeout(()=>showPop(it),400); });
+  p.querySelectorAll("[data-onmap]").forEach(b=>b.onclick=()=>{ const it=S.items.find(i=>i.id===b.dataset.onmap); $(".mapbox").scrollIntoView({behavior:"smooth",block:"start"}); S.map.centerOn({lng:it.lng,lat:it.lat},20000,true); setTimeout(()=>showPop(it),400); });
 }
 function renderPlan(p,t){
   const plans=plansOf(S.items), days=S.items.filter(i=>i.kind==="day");
@@ -802,7 +889,7 @@ async function save(id, data, merge=false){
   try{
     const prev=id?S.items.find(i=>i.id===id):null, now=Date.now();
     const body={...(prev?stripLocal(prev):{}), ...data, id:id||uid(), updatedAt:now}; if(!prev) body.createdAt=now;
-    await Store.putItems(t.id,[body]); await touchTrip(t); await loadItems(); return body.id;
+    await Store.putItems(t.id,[body]); await touchTrip(t); await loadItems(); if(trackingFor(t.id)) sendPlaces(t.id); return body.id;
   }catch(e){ writeError(e); return null; }
 }
 async function removeItem(id){
@@ -939,113 +1026,131 @@ if(NATIVE) document.addEventListener("click",e=>{
   e.preventDefault(); location.href=a.href;
 });
 
+// Android back button: close what's open, then go back to the trip list, then leave the app (tracking continues).
+if(NATIVE) window.Capacitor.nativeCallback("App","addListener",{eventName:"backButton"},()=>{
+  const lb=$(".lightbox"); if(lb){ lb.querySelector('[data-a="x"]')?.click(); return; }
+  if($("#scrim")){ closeSheet(); return; }
+  if($("#mpop")?.innerHTML){ $("#mpop").innerHTML=""; return; }
+  if(S.view.name==="trip"){ go("home"); return; }
+  nat("App","minimizeApp").catch(()=>nat("App","exitApp"));
+});
+
 /* ---------- Route tracking (Android app only) ----------
-   A foreground service (the "tracking" notification) keeps GPS running with the screen off; that is the
-   one thing a browser can't do. Fixes are buffered and written to one "track" item per day. */
-const Track = { tripId:null, watcher:null, buf:[], last:null, timer:null, retries:0, err:null, notif:true };
+   The native TrackerService records the route by itself (screen off, app closed) into a file; the journal reads
+   it (take → save → ack) whenever it opens or a point arrives, into one "track" item per day. */
+const Track = { tripId:null, lastTripId:null, on:false, running:false, kmToday:0, err:null, notif:true, battery:true, ingesting:false, timer:null };
 const dateOfTs = sec => ymd(new Date(sec*1000));
-function trackingFor(tripId){ return !!Track.tripId && Track.tripId===tripId; }
-function onFix(l){
-  if(l.accuracy!=null && l.accuracy>80) return;           // a poor fix would draw a zigzag
-  const p=[+l.longitude.toFixed(6), +l.latitude.toFixed(6), Math.round((l.time||Date.now())/1000)];
-  const prev=Track.last;
-  if(prev){
-    const m=hav(prev,p)*1000, dt=p[2]-prev[2];
-    if(dt<=0 || m<15) return;
-    if(dt<120 && m/dt>70) return;                          // >250 km/h within two minutes = a GPS jump
-  }
-  // Moved away from where we stood: if we stayed there long enough, ask about it first.
-  // Track.anchor = where the current stay began; leaving its radius ends the stay (and may ask about it).
-  if(!Track.anchor){ Track.anchor=p; Track.moveAt=p[2]; }
-  else if(hav(Track.anchor,p)>DWELL_KM){ checkDwell(p[2]); Track.anchor=p; Track.moveAt=p[2]; }
-  Track.last=p; Track.buf.push(p); Track.err=null;
-  if(Track.buf.length>=15) flushTrack(); else if(!Track.timer) Track.timer=setTimeout(flushTrack,60000);
+function trackingFor(tripId){ return Track.on && Track.tripId===tripId; }
+const listen = (event,fn) => window.Capacitor.nativeCallback("Tracker","addListener",{eventName:event},fn);
+async function syncTrackState(s){
+  s = s || await nat("Tracker","status").catch(()=>null); if(!s) return;
+  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0});
+  refreshTrackUI();
 }
-async function flushTrack(){
-  clearTimeout(Track.timer); Track.timer=null;
-  const tripId=Track.tripId, buf=Track.buf.splice(0); if(!tripId||!buf.length) return;
+async function ingestTrack(){
+  if(!NATIVE || Track.ingesting) return; Track.ingesting=true;
+  let tripId=null, changed=false;
   try{
-    const byDay=new Map(); for(const p of buf){ const d=dateOfTs(p[2]); if(!byDay.has(d)) byDay.set(d,[]); byDay.get(d).push(p); }
-    const now=Date.now(), out=[];
-    for(const [date,pts] of byDay){
-      const id="trk-"+date, cur=await Store.getItem(tripId,id);
-      const it=cur&&!cur.deleted ? cur : {id,kind:"track",date,pts:[],createdAt:now};
-      delete it.tripId; it.pts=it.pts.concat(pts); it.updatedAt=now; out.push(it);
-    }
-    await Store.putItems(tripId,out);
-    const t=S.trips.get(tripId); if(t) await touchTrip(t);
-    if(S.itemsFor===tripId && !document.hidden) loadItems();
-  }catch(e){ console.error(e); Track.buf.unshift(...buf); }
-}
-function addWatcher(){
-  const id=window.Capacitor.nativeCallback("BackgroundGeolocation","addWatcher",{
-    backgroundTitle:"יומן מסעות רושם את המסלול",
-    backgroundMessage:"המעקב פעיל גם כשהמסך כבוי. עוצרים אותו מתוך הטיול.",
-    requestPermissions:true, stale:false, distanceFilter:20 },
-    (loc,err)=>{
-      if(Track.watcher!==id) return;
-      if(err){
-        // The service binds a moment after launch; until then the plugin answers "Service not running".
-        if(/not running/i.test(err.message||"") && Track.retries++<15){ Track.watcher=null; setTimeout(()=>{ if(Track.tripId&&!Track.watcher) addWatcher(); },1000); return; }
-        Track.err = err.code==="NOT_AUTHORIZED" ? "perm" : (err.message||"fail");
-        console.error("tracking",err); refreshTrackUI();
-        return;
+    const r=await nat("Tracker","take"), pts=(r.points||[]).filter(p=>Array.isArray(p)&&p.length>=3);
+    tripId = Track.tripId || Track.lastTripId || (await Store.getMeta("tracking").catch(()=>null))?.tripId;
+    if(pts.length && tripId && S.trips.has(tripId)){
+      const byDay=new Map(); for(const p of pts){ const d=dateOfTs(p[2]); if(!byDay.has(d)) byDay.set(d,[]); byDay.get(d).push(p); }
+      const now=Date.now(), out=[];
+      for(const [date,list] of byDay){
+        const id="trk-"+date, cur=await Store.getItem(tripId,id);
+        const it=cur&&!cur.deleted ? cur : {id,kind:"track",date,pts:[],createdAt:now};
+        delete it.tripId;
+        const lastT=it.pts.length?it.pts[it.pts.length-1][2]:0;
+        const add=list.filter(p=>p[2]>lastT).sort((a,b)=>a[2]-b[2]);   // a repeat after a crash is ignored
+        if(!add.length) continue;
+        it.pts=it.pts.concat(add); it.updatedAt=now; out.push(it);
       }
-      if(loc) onFix(loc);
-    });
-  Track.watcher=id;
+      if(out.length){ await Store.putItems(tripId,out); await touchTrip(S.trips.get(tripId)); changed=true; }
+    }
+    await nat("Tracker","ack");
+  }catch(e){ console.error("track",e); }
+  finally{ Track.ingesting=false; }
+  if(changed && S.itemsFor===tripId && !document.hidden) loadItems();
 }
-async function startTracking(tripId,{silent=false}={}){
+async function lastTrackPoint(tripId){
+  try{ const it=await Store.getItem(tripId,"trk-"+todayStr()); return it&&!it.deleted&&it.pts?.length ? it.pts[it.pts.length-1] : null; }catch(e){ return null; }
+}
+// Names for "are you at X?": the trip's planned places, today's stops (not asked about twice) and nearby cities.
+async function sendPlaces(tripId){
+  if(!NATIVE||!tripId) return;
+  try{
+    const items = S.itemsFor===tripId ? S.items : (await Store.items(tripId)).filter(i=>!i.deleted);
+    const out=[], pts=[];
+    for(const p of plansOf(items)) if(p.lat!=null){ out.push({kind:"plan",name:p.title||"",lat:p.lat,lng:p.lng,type:p.type||"",id:p.id,place:p.place||""}); pts.push([p.lat,p.lng]); }
+    for(const s of stopsOf(items)) if(s.lat!=null){ out.push({kind:"stop",lat:s.lat,lng:s.lng,date:s.date||""}); pts.push([s.lat,s.lng]); }
+    const tr=tracksOf(items).at(-1); if(tr) pts.push([tr.pts.at(-1)[1],tr.pts.at(-1)[0]]);
+    if(pts.length){
+      const la=pts.map(p=>p[0]), lo=pts.map(p=>p[1]), box=[Math.min(...la)-.7,Math.max(...la)+.7,Math.min(...lo)-1,Math.max(...lo)+1];
+      let n=0; for(const c of PLACES){ if(c[2]>=box[0]&&c[2]<=box[1]&&c[3]>=box[2]&&c[3]<=box[3]){ out.push({kind:"city",name:c[0],lat:c[2],lng:c[3]}); if(++n>=600) break; } }
+    }
+    await nat("Tracker","setPlaces",{places:out});
+  }catch(e){ console.error("places",e); }
+}
+async function startTracking(tripId){
   if(!NATIVE) return;
-  if(Track.tripId && Track.tripId!==tripId) await stopTracking({silent:true});
-  Track.tripId=tripId; Track.retries=0; Track.err=null;
-  // Continue today's line from where it ended (an app restart shouldn't add a jump).
-  try{ const it=await Store.getItem(tripId,"trk-"+todayStr()); Track.last=it?.pts?.length?it.pts[it.pts.length-1]:null; }catch(e){ Track.last=null; }
-  Track.moveAt=0; Track.anchor=null; Track.asked=(await Store.getMeta("dwellAsked").catch(()=>null))||[];
-  await Store.putMeta("tracking",{tripId});
-  // Ask for notifications first: the service posts its notification (and status-bar icon) once, when it starts.
-  try{ Track.notif=(await nat("Notify",silent?"status":"ensure")).granted!==false; }catch(e){ Track.notif=true; }
-  if(!Track.watcher) addWatcher();
-  refreshTrackUI(); if(!silent) toast("המעקב פועל ✓ אפשר לכבות את המסך");
-  if(!silent && !(await galleryState())) setTimeout(()=>enableGallery({quiet:true}),2500);  // first time: offer photo access too
+  let p; try{ p=await nat("Tracker","ensure"); }catch(e){ p={granted:false}; }
+  Track.battery=p.battery!==false;
+  if(!p.granted){ Track.err="perm"; refreshTrackUI(); toast("בלי הרשאת מיקום אי אפשר לרשום את המסלול. אפשר לאשר ב\"הגדרות האפליקציה\" › הרשאות › מיקום.",5000); return; }
+  Track.err=null;
+  try{ Track.notif=(await nat("Notify","ensure")).granted!==false; }catch(e){}
+  await ingestTrack();                                  // points of a previous trip go to that trip first
+  const last=await lastTrackPoint(tripId);
+  let s; try{ s=await nat("Tracker","start",{tripId,...(last?{lastLng:last[0],lastLat:last[1],lastT:last[2]}:{})}); }
+  catch(e){ Track.err=e?.message||"fail"; refreshTrackUI(); toast("המעקב לא הצליח להתחיל. נסה שוב."); return; }
+  await Store.putMeta("tracking",{tripId}); await sendPlaces(tripId); await syncTrackState(s);
+  toast("המעקב פועל ✓ אפשר לכבות את המסך ולסגור את האפליקציה");
+  // First time: photos from the gallery, then the "no battery restrictions" system dialog.
+  if(!(await Store.getMeta("trackSetup").catch(()=>null))){
+    await Store.putMeta("trackSetup",1);
+    setTimeout(async()=>{
+      if(!(await galleryState())) await enableGallery({quiet:true});
+      if(!Track.battery) setTimeout(()=>nat("Tracker","requestBattery").then(r=>{ Track.battery=r.battery!==false; }).catch(()=>{}),1200);
+    },1800);
+  }
 }
-async function stopTracking({silent=false}={}){
-  const id=Track.watcher; Track.watcher=null;
-  await flushTrack();
-  Track.tripId=null; Track.last=null; Track.err=null;
-  try{ if(id) await nat("BackgroundGeolocation","removeWatcher",{id}); }catch(e){ console.error(e); }
-  await Store.putMeta("tracking",null);
-  refreshTrackUI(); if(!silent) toast("המעקב נעצר");
+async function stopTracking(){
+  try{ await syncTrackState(await nat("Tracker","stop")); }catch(e){ console.error(e); }
+  await ingestTrack(); await Store.putMeta("tracking",null);
+  toast("המעקב נעצר");
 }
 async function resumeTracking(){
   if(!NATIVE) return;
-  const m=await Store.getMeta("tracking").catch(()=>null); if(!m?.tripId) return;
-  const t=S.trips.get(m.tripId);
+  listen("point",()=>{ if(!Track.timer) Track.timer=setTimeout(()=>{ Track.timer=null; if(!document.hidden) ingestTrack(); },8000); });
+  listen("state",s=>syncTrackState(s&&typeof s==="object"&&"on" in s?s:null));
+  listen("ask",()=>showDwellAsk());
+  await syncTrackState(); await ingestTrack();
+  if(!Track.on) return;
+  const t=S.trips.get(Track.tripId);
   // A trip that ended more than two days ago stops tracking on its own.
-  if(!t || (t.end && dayDiff(t.end,todayStr())>2)){ await Store.putMeta("tracking",null); return; }
-  startTracking(m.tripId,{silent:true});
+  if(!t || (t.end && dayDiff(t.end,todayStr())>2)){ await stopTracking(); return; }
+  sendPlaces(t.id);
+  if(!Track.running) startTracking(t.id);          // after a reboot or if Android stopped it: continue now that the app is open
 }
-document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushTrack(); else if(Track.tripId && S.itemsFor===Track.tripId) loadItems(); });
+if(NATIVE) document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ syncTrackState(); ingestTrack(); setTimeout(showDwellAsk,600); if(Track.on&&!Track.running&&Track.tripId) startTracking(Track.tripId); } });
 function trackChip(t){
-  const on=trackingFor(t.id), bad=on&&Track.err;
-  return `<button class="chip glass trk ${on?(bad?"bad":"on"):""}" id="ttrack" aria-label="מעקב מסלול">${on?`<i class="dot"></i>${bad?"המעקב תקוע":"מעקב פעיל"}`:`${ico("here")}מעקב`}</button>`;
+  const on=trackingFor(t.id), bad=on&&(Track.err||!Track.running);
+  return `<button class="chip glass trk ${on?(bad?"bad":"on"):""}" id="ttrack" aria-label="מעקב מסלול">${on?`<i class="dot"></i>${bad?"המעקב נעצר":"מעקב פעיל"}`:`${ico("here")}מעקב`}</button>`;
 }
 function refreshTrackUI(){
   const b=$("#ttrack"), t=currentTrip(); if(b&&t){ b.outerHTML=trackChip(t); $("#ttrack").onclick=()=>trackSheet(t); }
-  const sh=$("#trksheet"); if(sh&&t) trackSheet(t);
 }
 function trackSheet(t){
   const tracks=tracksOf(S.itemsFor===t.id?S.items:[]), today=tracks.find(x=>x.date===todayStr());
   const total=tracks.reduce((n,x)=>n+trackKm(x.pts),0);
-  const sum = tracks.length ? `<div class="isum"><span>היום: <b>${fmtKm(today?trackKm(today.pts):0)} ק״מ</b>${today?` · ${today.pts.length} נקודות`:""}</span><span>בכל הטיול: <b>${fmtKm(total)} ק״מ</b> ב-${tracks.length} ימים</span></div>` : "";
+  const sum = tracks.length ? `<div class="isum"><span>היום: <b>${fmtKm(today?trackKm(today.pts):0)} ק״מ</b></span><span>בכל הטיול: <b>${fmtKm(total)} ק״מ</b> ב-${tracks.length} ימים</span></div>` : "";
   if(!NATIVE){
-    openSheet(`<div id="trksheet"></div><h2>מעקב מסלול</h2>
-      <p class="muted" style="margin:0">דפדפן לא יכול לקבל מיקום כשהמסך כבוי, ולכן המעקב ברקע עובד רק באפליקציית האנדרואיד של היומן. היא רושמת את המסלול כל הזמן, כמו Polarsteps, והמסלול נצבע בזהב על המפה.</p>
+    openSheet(`<h2>מעקב מסלול</h2>
+      <p class="muted" style="margin:0">דפדפן לא יכול לקבל מיקום כשהמסך כבוי, ולכן המעקב עובד רק באפליקציית האנדרואיד של היומן. היא רושמת את המסלול כל הזמן, כמו Polarsteps.</p>
       ${sum}
       <ol class="steps">
         <li>מייצאים מכאן את הטיול לקובץ, כי הנתונים בדפדפן לא עוברים לאפליקציה לבד.</li>
         <li>מורידים את האפליקציה ופותחים את הקובץ. בפעם הראשונה אנדרואיד ישאל אם לאפשר התקנה מ-Chrome: מאשרים.</li>
-        <li>באפליקציה: "ייבוא טיול מקובץ" ובוחרים את קובץ ה-zip.</li>
+        <li>באפליקציה: "ייבוא טיול מקובץ" ובוחרים את הקובץ.</li>
       </ol>
       <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="kexp">${ico("up")}1. ייצוא הטיול</button>${isAndroid?`<a class="btn" href="${APK_URL}">${ico("down")}2. הורדת האפליקציה</a>`:""}</div></div>
       ${isAndroid?"":`<small class="muted">את האפליקציה מורידים מהטלפון (אנדרואיד), מהקישור שבמסך הזה.</small>`}`, root=>{
@@ -1053,26 +1158,52 @@ function trackSheet(t){
     });
     return;
   }
-  const on=trackingFor(t.id), other=Track.tripId&&!on?S.trips.get(Track.tripId):null;
-  const err = on&&Track.err ? `<div class="isum"><span class="bad">${Track.err==="perm"?"אין הרשאת מיקום, או שה-GPS כבוי. אשר מיקום לאפליקציה (\"בזמן השימוש באפליקציה\" מספיק) והפעל את המעקב שוב.":"המעקב לא הצליח להתחיל: "+esc(Track.err)}</span></div>` : "";
-  openSheet(`<div id="trksheet"></div><h2>מעקב מסלול</h2>
-    <p class="muted" style="margin:0">כשהמעקב דולק, הטלפון רושם את המסלול גם כשהמסך כבוי, והוא נצבע בזהב על המפה. תופיע התראה קבועה: כך אנדרואיד יודע לא לעצור את האפליקציה.</p>
+  const on=trackingFor(t.id), other=Track.on&&!on?S.trips.get(Track.tripId):null;
+  const warn=[];
+  if(Track.err==="perm") warn.push(`אין הרשאת מיקום. ב"הגדרות האפליקציה" › הרשאות › מיקום › "רק בזמן השימוש באפליקציה", ואז "הפעל מעקב".`);
+  else if(on&&!Track.running) warn.push(`המעקב נעצר (אולי הטלפון הופעל מחדש). לחץ "המשך מעקב".`);
+  if(on&&!Track.notif) warn.push(`אין הרשאת התראות, ולכן לא רואים את סמל המעקב בשורה העליונה (המעקב עצמו עובד). ב"הגדרות האפליקציה" › התראות › הפעל.`);
+  const days=[...tracks].reverse().map(x=>{ const n=t.start?dayDiff(t.start,x.date)+1:null; return `<div class="trkday"><span><b>${n>0?`יום ${n}`:esc(x.date)}</b> · ${esc(fmtDay.format(parseD(x.date)))}</span><span>${fmtKm(trackKm(x.pts))} ק״מ</span><button type="button" class="lnk" data-deltrk="${esc(x.id)}">מחק</button></div>`; }).join("");
+  openSheet(`<h2>מעקב מסלול</h2>
+    <p class="muted" style="margin:0">כשהמעקב דולק, הטלפון רושם את המסלול כל הזמן: גם כשהמסך כבוי וגם כשהאפליקציה סגורה. כשעוצרים במקום כ-10 דקות, הוא שואל אם להוסיף רגע ליומן.</p>
     ${other?`<div class="isum"><span>המעקב פועל עכשיו בשביל "${esc(other.name)}". הפעלה כאן תעביר אותו לטיול הזה.</span></div>`:""}
-    ${err}${on&&!Track.notif?`<div class="isum"><span class="bad">אין הרשאת התראות, ולכן סמל המעקב לא מופיע בשורה העליונה (המעקב עצמו עובד). להפעלה: "הגדרות האפליקציה" › התראות › הפעל, ואז עצור והפעל את המעקב מחדש.</span></div>`:""}${sum}
-    <div class="isum" id="kgal"><span>${ico("cam")} <b>תמונות מהגלריה</b></span><span class="muted" style="font-weight:600">תמונות שמצלמים בטיול מצטרפות ליומן לבד: לעצירה מאותו יום ומקום, או לעצירה חדשה בשם המקום. בלי מיקום בתמונה – לפי המסלול.</span><span><button class="btn small" id="kgon" hidden>הפעל צירוף אוטומטי</button><button class="btn ghost small" id="kgoff" hidden>כבה</button> <button class="btn ghost small" id="kgnow" hidden>בדוק עכשיו</button></span></div>
-    <ul class="steps">
-      <li>כשהמעקב פועל, מופיע בשורה העליונה של הטלפון סמל של קו עם שתי נקודות, וכשמושכים למטה רואים את ההתראה "יומן מסעות רושם את המסלול".</li>
-      <li>לא לסגור את האפליקציה בהחלקה מרשימת האפליקציות האחרונות. זה עוצר את המעקב. מסך כבוי או מעבר לאפליקציה אחרת זה בסדר.</li>
-      <li>בסמסונג, פעם אחת: הגדרות › אפליקציות › יומן מסעות › סוללה › <b>ללא הגבלה</b>.</li>
-    </ul>
-    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap">${on?`<button class="btn danger" id="kstop">עצור מעקב</button>`:`<button class="btn" id="kstart">${ico("here")}הפעל מעקב</button>`}<button class="btn ghost" id="kset">הגדרות האפליקציה</button></div></div>`, root=>{
+    ${warn.map(w=>`<div class="isum"><span class="bad">${w}</span></div>`).join("")}
+    ${sum}
+    <div class="isum" id="kgal"><span>${ico("cam")} <b>תמונות מהגלריה</b></span><span class="muted">תמונות שמצלמים בטיול מצטרפות ליומן לבד, לעצירה מאותו יום ומקום או לעצירה חדשה בשם המקום.</span><span><button class="btn small" id="kgon" hidden>הפעל צירוף אוטומטי</button><button class="btn ghost small" id="kgoff" hidden>כבה</button> <button class="btn ghost small" id="kgnow" hidden>בדוק עכשיו</button></span></div>
+    ${days?`<div class="f"><span>המסלול לפי ימים</span><div class="trkdays">${days}</div></div>`:""}
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap">${on?(Track.running?`<button class="btn danger" id="kstop">עצור מעקב</button>`:`<button class="btn" id="kstart">${ico("here")}המשך מעקב</button><button class="btn danger" id="kstop">עצור</button>`):`<button class="btn" id="kstart">${ico("here")}הפעל מעקב</button>`}<button class="btn ghost" id="kset">הגדרות האפליקציה</button></div></div>`, root=>{
     const st=root.querySelector("#kstart"); if(st) st.onclick=()=>{ closeSheet(); startTracking(t.id); };
     const sp=root.querySelector("#kstop"); if(sp) sp.onclick=()=>{ closeSheet(); stopTracking(); };
     galleryState().then(g=>{ const on=!!g?.on; root.querySelector("#kgon").hidden=on; root.querySelector("#kgoff").hidden=!on; root.querySelector("#kgnow").hidden=!on; });
     root.querySelector("#kgon").onclick=async()=>{ if(await enableGallery()){ closeSheet(); toast("צירוף תמונות אוטומטי פועל ✓"); } };
     root.querySelector("#kgoff").onclick=async()=>{ await disableGallery(); closeSheet(); };
     root.querySelector("#kgnow").onclick=()=>{ closeSheet(); toast("בודק את הגלריה…"); scanGallery(); };
-    root.querySelector("#kset").onclick=()=>nat("BackgroundGeolocation","openSettings").catch(()=>toast("לא הצלחתי לפתוח את ההגדרות"));
+    root.querySelector("#kset").onclick=()=>nat("Tracker","openSettings").catch(()=>toast("לא הצלחתי לפתוח את ההגדרות"));
+    root.querySelectorAll("[data-deltrk]").forEach(b=>confirmBtn(b,"בטוח?",async()=>{ await removeItem(b.dataset.deltrk); closeSheet(); toast("המסלול של היום נמחק"); }));
+  });
+}
+
+/* ---------- "Are you here?" ----------
+   TrackerService notices a 10-minute stay and leaves a question (or a notification when the app is closed). */
+const atName = t => /^[֐-׿]/.test(t) ? "ב"+t : "ב-"+t;   // "במכרה המלח" but "ב-Kraków"
+async function showDwellAsk(){
+  if(!NATIVE) return;
+  try{ const r=await nat("Tracker","takeAsk"); if(r?.ask) await Store.putMeta("dwellAsk",r.ask); }catch(e){}
+  const ask=await Store.getMeta("dwellAsk").catch(()=>null); if(!ask) return;
+  if(Date.now()/1000-ask.at>4*3600 || !S.trips.has(ask.tripId)){ await Store.putMeta("dwellAsk",null); return; }   // stale
+  if($("#scrim")||$(".lightbox")) return;                                                   // don't cover something open; asked again later
+  if(S.view.name!=="trip"||S.view.id!==ask.tripId){ go("trip",ask.tripId); await new Promise(r=>setTimeout(r,500)); }
+  nat("Notify","clear",{id:4201}).catch(()=>{});
+  if(!ask.title){ const c=nearestPlace(ask.lat,ask.lng,40); if(c){ ask.title=c[0]; ask.place=ask.place||c[0]; } }
+  const plan=ask.planId?S.items.find(i=>i.id===ask.planId):null, img=assetSrc(plan?.photo);
+  openSheet(`<h2>${ask.title?`נראה שאתה ${esc(atName(ask.title))}`:"נראה שעצרת כאן"}</h2>
+    ${img?`<img src="${esc(img)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px">`:""}
+    <p class="muted" style="margin:0">אתה כאן מ-${esc(ask.time)}${ask.place&&ask.place!==ask.title?` · ${esc(ask.place)}`:""}. להוסיף רגע ליומן? אפשר תמונה, חוויה או שניהם, והמיקום כבר שמור.</p>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="dyes">${ico("cam")}כן, הוסף רגע</button><button class="btn ghost" id="dno">לא עכשיו</button></div></div>`, root=>{
+    root.querySelector("#dno").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet(); };
+    root.querySelector("#dyes").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet();
+      S.tab="journal"; renderTripBody();
+      stopSheet(null,{title:ask.title,place:ask.place,lat:ask.lat,lng:ask.lng,date:ask.date,time:ask.time,...(ask.planId?{fromPlan:ask.planId}:{})}); };
   });
 }
 
@@ -1149,57 +1280,6 @@ if(NATIVE){
   setInterval(scanGallery,3*60*1000);
 }
 
-/* ---------- "Are you here?" — while tracking, a stay of 10+ minutes in one spot asks to add a moment ----------
-   With the screen off the question arrives as a notification; tapping it opens the app on the same question. */
-const DWELL_MIN=10, DWELL_KM=.12;
-const atName = t => /^[\u0590-\u05FF]/.test(t) ? "ב"+t : "ב-"+t;   // "במכרה המלח" but "ב-Kraków"
-Track.moveAt=0; Track.asked=[];       // asked: [[lng,lat,unixSec],…] spots already asked about today
-function dwellPlace(items,pos){
-  const near=plansOf(items).filter(p=>p.lat!=null).map(p=>[p,hav([p.lng,p.lat],[pos.lng,pos.lat])]).filter(x=>x[1]<=.3).sort((a,b)=>a[1]-b[1])[0]?.[0];
-  const city=nearestPlace(pos.lat,pos.lng,40);
-  return {plan:near||null, title:near?.title||city?.[0]||"", place:near?.place||city?.[0]||""};
-}
-async function checkDwell(nowSec){
-  const tripId=Track.tripId, at=Track.anchor; if(!tripId||!at||!Track.moveAt) return;
-  const mins=(nowSec-Track.moveAt)/60; if(mins<DWELL_MIN) return;
-  const h=new Date(nowSec*1000).getHours(); if(h>=23||h<6) return;                       // not at night
-  const pos={lng:at[0],lat:at[1]}, today=dateOfTs(nowSec);
-  Track.asked=Track.asked.filter(a=>dateOfTs(a[2])===today);
-  if(Track.asked.some(a=>hav(a,at)<.3)) return;                                            // already asked here
-  Track.asked.push([at[0],at[1],nowSec]); Store.putMeta("dwellAsked",Track.asked).catch(()=>{});
-  const items=S.itemsFor===tripId?S.items:(await Store.items(tripId)).filter(i=>!i.deleted);
-  if(items.some(i=>i.kind==="stop"&&i.date===today&&i.lat!=null&&hav([i.lng,i.lat],at)<.25)) return;   // already in the journal
-  const pl=dwellPlace(items,pos);
-  if(pl.plan?.type==="stay") return;                                                        // the hotel isn't a moment
-  const ask={tripId,lat:+pos.lat.toFixed(6),lng:+pos.lng.toFixed(6),title:pl.title,place:pl.place,planId:pl.plan?.id||null,
-    date:dateOfTs(Track.moveAt),time:hhmm(new Date(Track.moveAt*1000)),at:Math.round(Date.now()/1000)};
-  await Store.putMeta("dwellAsk",ask);
-  if(document.hidden){
-    nat("Notify","show",{id:4201,title:pl.title?`נראה שאתה ${atName(pl.title)}`:"נראה שעצרת כאן",text:"להוסיף רגע ליומן? תמונה, כמה מילים – והמיקום כבר שמור."}).catch(()=>{});
-  } else showDwellAsk();
-}
-async function showDwellAsk(){
-  const ask=await Store.getMeta("dwellAsk").catch(()=>null); if(!ask) return;
-  if(Date.now()/1000-ask.at>4*3600){ await Store.putMeta("dwellAsk",null); return; }       // stale
-  if($("#scrim")) return;                                                                   // don't cover something open
-  if(S.view.name!=="trip"||S.view.id!==ask.tripId){ go("trip",ask.tripId); await new Promise(r=>setTimeout(r,400)); }
-  nat("Notify","clear",{id:4201}).catch(()=>{});
-  const plan=ask.planId?S.items.find(i=>i.id===ask.planId):null, img=assetSrc(plan?.photo);
-  openSheet(`<h2>${ask.title?`נראה שאתה ${esc(atName(ask.title))}`:"נראה שעצרת כאן"}</h2>
-    ${img?`<img src="${esc(img)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px">`:""}
-    <p class="muted" style="margin:0">אתה כאן מ-${esc(ask.time)}${ask.place&&ask.place!==ask.title?` · ${esc(ask.place)}`:""}. להוסיף רגע ליומן? אפשר תמונה, חוויה או שניהם, והמיקום כבר שמור.</p>
-    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="dyes">${ico("cam")}כן, הוסף רגע</button><button class="btn ghost" id="dno">לא עכשיו</button></div></div>`, root=>{
-    root.querySelector("#dno").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet(); };
-    root.querySelector("#dyes").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet();
-      S.tab="journal"; renderTripBody();
-      stopSheet(null,{title:ask.title,place:ask.place,lat:ask.lat,lng:ask.lng,date:ask.date,time:ask.time,...(ask.planId?{fromPlan:ask.planId}:{})}); };
-  });
-}
-if(NATIVE){
-  setInterval(()=>{ if(Track.tripId) checkDwell(Math.round(Date.now()/1000)); },60000);
-  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(showDwellAsk,600); });
-}
-
 /* ---------- Live updates (Android app) ----------
    Each build also publishes www.zip + version.json. On launch the app checks for a newer web bundle and, when the
    installed APK has the native parts it needs (minApk), unpacks it into app storage and switches to it: no
@@ -1225,7 +1305,7 @@ async function checkLiveUpdate(){
       await nat("Filesystem","writeFile",{path:`${dir}/${e.name}`,data:await e.async("base64"),directory:"DATA",recursive:true}); }
     const {uri}=await nat("Filesystem","getUri",{path:dir,directory:"DATA"});
     await Store.putMeta("updatedTo",v.web);
-    if(Track.tripId){ const id=Track.watcher; Track.watcher=null; await flushTrack(); if(id) await nat("BackgroundGeolocation","removeWatcher",{id}).catch(()=>{}); }  // the new page re-adds it
+    await ingestTrack();                                                                     // tracking itself runs natively and continues
     await nat("WebView","setServerBasePath",{path:decodeURIComponent(uri.replace(/^file:\/\//,""))});
     await nat("WebView","persistServerBasePath");
   }catch(e){ console.error("live update",e); }
@@ -1271,8 +1351,8 @@ function mountLocation(root,init,state){
   sheetMap=new TripMap(root.querySelector("#pmap"),{onMove:c=>{ if(c){ state.lat=+c.lat.toFixed(6); state.lng=+c.lng.toFixed(6); root.querySelector("#pcoord").textContent=`${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`; if(!state.silent) root.querySelector("#pnone").checked=false; } }});
   sheetMap.setData(stopsOf(S.items).filter(s=>s.lat!=null), plansOf(S.items).filter(s=>s.lat!=null), currentTrip(), tracksOf(S.items));
   const ref = init.lat!=null ? {lng:init.lng,lat:init.lat} : (()=>{ const l=stopsOf(S.items).filter(s=>s.lat!=null).pop()||plansOf(S.items).find(s=>s.lat!=null); return l?{lng:l.lng,lat:l.lat}:null; })();
-  state.silent=true; if(ref) sheetMap.centerOn(ref, init.lat!=null?3000:700, false); else sheetMap.fit([],{animate:false}); setTimeout(()=>{ state.silent=false; },300);
-  state.place=ll=>{ state.silent=false; sheetMap.centerOn(ll,3000,true); root.querySelector("#pnone").checked=false; };
+  state.silent=true; if(ref) sheetMap.centerOn(ref, init.lat!=null?60000:700, false); else sheetMap.fit([],{animate:false}); setTimeout(()=>{ state.silent=false; },300);
+  state.place=ll=>{ state.silent=false; sheetMap.centerOn(ll,60000,true); root.querySelector("#pnone").checked=false; };
   const ps=root.querySelector("#psearch"), pr=root.querySelector("#presults");
   ps.oninput=()=>{ const r=searchPlaces(ps.value); pr.innerHTML=r.map((p,i)=>`<button type="button" data-i="${i}">${esc(p[0])} <span class="muted">${esc(p[1])}</span></button>`).join(""); pr.querySelectorAll("button").forEach(b=>b.onclick=()=>{ const p=r[+b.dataset.i]; state.place({lat:p[2],lng:p[3]}); pr.innerHTML=""; ps.value=p[0]; const pl=root.querySelector("#splace,#pplace"); if(pl&&!pl.value) pl.value=p[0]; }); };
   root.querySelector("#pgo").onclick=()=>{ const c=parseCoords(root.querySelector("#ppaste").value); if(!c){ toast("לא זיהיתי מיקום. קישור מקוצר לא נתמך – העתק את הקישור המלא"); return; } state.place(c); };
@@ -1396,7 +1476,7 @@ function tripSheet(trip){
 function lightbox(list,i){
   if(!list?.length) return; let k=Math.max(0,i);
   const el=document.createElement("div"); el.className="lightbox"; el.setAttribute("role","dialog");
-  const draw=()=>{ el.innerHTML=`<img src="${esc(assetSrc(list[k]))}" alt=""><button class="lb" style="top:calc(14px + env(safe-area-inset-top,0px));left:14px" data-a="x" aria-label="סגור">×</button>${list.length>1?`<button class="lb" style="right:10px;top:50%" data-a="n" aria-label="הקודמת">›</button><button class="lb" style="left:10px;top:50%" data-a="p" aria-label="הבאה">‹</button>`:""}<div class="cap">${esc(list[k].cap||"")} ${list.length>1?`<span class="mono">${k+1}/${list.length}</span>`:""}</div>`; };
+  const draw=()=>{ el.innerHTML=`<img src="${esc(assetSrc(list[k]))}" alt=""><button class="lb" style="top:calc(14px + var(--sa-top));left:14px" data-a="x" aria-label="סגור">×</button>${list.length>1?`<button class="lb" style="right:10px;top:50%" data-a="n" aria-label="הקודמת">›</button><button class="lb" style="left:10px;top:50%" data-a="p" aria-label="הבאה">‹</button>`:""}<div class="cap">${esc(list[k].cap||"")} ${list.length>1?`<span class="mono">${k+1}/${list.length}</span>`:""}</div>`; };
   draw(); document.body.append(el);
   const step=dx=>{ k=(k+dx+list.length)%list.length; draw(); };
   const key=e=>{ if(e.key==="Escape") close(); if(e.key==="ArrowLeft") step(1); if(e.key==="ArrowRight") step(-1); };

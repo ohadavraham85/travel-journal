@@ -17,6 +17,8 @@ const LIBS = [
   ["https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js", "topojson/dist/topojson.min.js"],
   ["https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js", "exifr/dist/lite.umd.js"],
   ["https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "jszip/dist/jszip.min.js"],
+  ["https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js", "leaflet/dist/leaflet.js"],
+  ["https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "leaflet/dist/leaflet.css"],
 ];
 
 await rm(www, { recursive: true, force: true });
@@ -25,7 +27,7 @@ for (const f of COPY) await cp(join(root, f), join(www, f), { recursive: true })
 
 let html = await readFile(join(www, "index.html"), "utf8");
 for (const [url, mod] of LIBS) {
-  const name = mod.split("/")[0] + ".js";
+  const name = mod.split("/").pop();
   await cp(join(here, "node_modules", mod), join(www, "vendor", name));
   if (!html.includes(url)) throw new Error(`index.html no longer references ${url}`);
   html = html.split(url).join(`vendor/${name}`);

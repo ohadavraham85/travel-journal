@@ -75,6 +75,12 @@ public class TrackerPlugin extends Plugin implements TrackerService.Listener {
         call.resolve(permState());
     }
 
+    /** Current permission state, without asking. */
+    @PluginMethod
+    public void perms(PluginCall call) {
+        call.resolve(permState());
+    }
+
     /** Opens the system "let this app run in the background" dialog (no more battery restrictions). */
     @PluginMethod
     public void requestBattery(PluginCall call) {

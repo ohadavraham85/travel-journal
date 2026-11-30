@@ -18,6 +18,8 @@ const LIBS = [
   ["https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js", "exifr/dist/lite.umd.js"],
   ["https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "jszip/dist/jszip.min.js"],
   ["https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js", "leaflet/dist/leaflet.js"],
+  ["https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js", "maplibre-gl/dist/maplibre-gl.js"],
+  ["https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css", "maplibre-gl/dist/maplibre-gl.css"],
   ["https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "leaflet/dist/leaflet.css"],
 ];
 

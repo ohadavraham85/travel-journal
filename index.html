@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#FAF8F2">
 <title>יומן מסעות</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -15,12 +16,13 @@
 /* Layout: light travel journal — white pages, big photos, one coral accent, a light map with the route drawn on top. */
 :root{
   color-scheme:light;
-  --bg:#FFFFFF; --bg2:#F4F5F7; --card:#FFFFFF; --card2:#EEF0F3; --line:#E3E6EB;
-  --ink:#1B1F24; --muted:#5F6B7A; --dim:#8A94A3;
-  --accent:#E0453A; --accent-ink:#FFFFFF; --accent-soft:#FDECEA;
+  --bg:#FAF8F2; --bg2:#F0ECE0; --card:#FFFFFF; --card2:#E8E2D1; --line:#E2DCCB;
+  --ink:#27291F; --muted:#66654F; --dim:#8F8B74;
+  --accent:#B8531A; --accent-ink:#FFFFFF; --accent-soft:#F6E3D3; --route:#E07020;
+  --olive:#4F7A3A; --olive-soft:#E3EBD8; --khaki:#C9B98F;
   --gold:var(--accent); --on-gold:var(--accent-ink);
-  --rose:#E0453A; --teal:#0B8F84; --violet:#6D4ED8; --green:#1F9254; --orange:#D9730D; --sky:#1C74D4;
-  --sea:#D6E6F2; --land:#EFEDE8; --land-hi:#FFFFFF; --border:#CFCAC0;
+  --rose:#B5473A; --teal:#2E7D6B; --violet:#7A5C3E; --green:#4F7A3A; --orange:#C2620F; --sky:#3C6E8F;
+  --sea:#BFD4DE; --land:#E9E4D4; --land-hi:#F6F1E3; --border:#B9B096;
   --night:var(--bg); --night2:var(--bg2);
   --f-body:"Rubik","Assistant",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-hand:var(--f-body); --f-display:var(--f-body);
@@ -49,7 +51,7 @@ a{color:var(--accent)}
 .sky{display:none}
 body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-index:60;background:var(--bg)}
 
-.btn{border:0;border-radius:999px;padding:11px 20px;font-weight:600;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;gap:8px;white-space:nowrap;box-shadow:0 4px 14px #e0453a40;text-decoration:none}
+.btn{border:0;border-radius:999px;padding:11px 20px;font-weight:600;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;gap:8px;white-space:nowrap;box-shadow:0 4px 14px #b8531a40;text-decoration:none}
 .btn svg{width:18px;height:18px}
 .btn.ghost{background:var(--bg2);color:var(--ink);box-shadow:none;border:1px solid var(--line)}
 .btn.danger{background:transparent;color:var(--accent);border:1.5px solid var(--accent);box-shadow:none}
@@ -62,7 +64,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-weight:600;font-size:.85rem;background:var(--bg2);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
 .chip.glass{color:var(--ink)}
 .chip.gold{background:var(--accent);color:var(--accent-ink);border-color:transparent}
-.chip.ok{color:var(--green)}
+.chip.ok{color:var(--olive)}
 .chip.lock{color:var(--muted)}
 .chip svg{width:14px;height:14px}
 
@@ -70,7 +72,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .wrap>.topbar{background:#ffffffeb;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.25rem;line-height:1}
 .home-hero{padding-block:14px 4px}
-.home-hero .kick{color:var(--muted);font-weight:600;font-size:.9rem}
+.home-hero .kick{color:var(--olive);font-weight:600;font-size:.9rem}
 .home-hero h1{font-weight:700;font-size:clamp(2rem,8vw,2.8rem);line-height:1.1;margin-top:4px;letter-spacing:-.01em}
 .home-hero h1 em{font-style:normal;color:var(--accent)}
 .feature{position:relative;display:block;width:100%;border:0;padding:0;margin-top:18px;border-radius:24px;overflow:hidden;aspect-ratio:4/5;max-height:540px;max-width:100%;background:var(--card2);text-align:start;box-shadow:var(--shadow-lg);color:#fff}
@@ -113,7 +115,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .stat b{display:block;font-weight:700;font-size:1.45rem;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
 .stat span{font-size:.78rem;color:var(--muted);font-weight:500}
 .stamps{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
-.stamp{font-weight:600;font-size:.85rem;line-height:1;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--bg2)}
+.stamp{font-weight:600;font-size:.85rem;line-height:1;color:var(--olive);border:1.5px solid var(--khaki);border-radius:999px;padding:6px 12px;background:var(--olive-soft)}
 .stamp::before{content:"📍 ";}
 
 .mapbox{position:relative;height:min(52vh,460px);margin-top:16px;border-radius:20px;overflow:hidden;background:var(--sea);box-shadow:var(--shadow)}
@@ -123,17 +125,22 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .map.leaflet-container{z-index:0;direction:ltr;background:var(--sea);font-family:var(--f-body)}
 .leaflet-container .leaflet-control-attribution{font-size:10px;background:#ffffffcc}
 .mk{background:none;border:0}
+.map.globe{z-index:0;direction:ltr;background:#0E1A24}
+.map.globe .maplibregl-ctrl-attrib{font-size:10px}
+.gmk{position:relative;cursor:pointer}
+.gmk .mtip{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;display:none}
+.map.showlabels .gmk .mtip{display:block}
 .mkph{width:42px;height:42px;border-radius:50%;border:3px solid #fff;overflow:hidden;background:var(--accent);box-shadow:0 2px 8px #0005}
 .mkph img{width:100%;height:100%;object-fit:cover;display:block}
 .mknum{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;border:2.5px solid #fff;display:grid;place-items:center;font:700 12px var(--f-body);box-shadow:0 2px 6px #0004}
-.mkph.last,.mknum.last{outline:3px solid #e0453a55;outline-offset:2px}
+.mkph.last,.mknum.last{outline:3px solid #b8531a55;outline-offset:2px}
 .mtip{font:600 12px var(--f-body);padding:2px 8px;border-radius:8px;border:0;box-shadow:var(--shadow);direction:rtl}
 .mtip::before{display:none}
 .land path{fill:var(--land);stroke:var(--border);stroke-width:.7;vector-effect:non-scaling-stroke}
 .land path.hi{fill:var(--land-hi)}
 .cdot{fill:var(--dim)}
 .clabel{fill:#4A5361;font:500 11px var(--f-body);paint-order:stroke;stroke:#fff;stroke-width:3px;pointer-events:none;text-anchor:end}
-.rt{fill:none;stroke:var(--accent);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 0 #fff) drop-shadow(0 1px 2px #0003)}
+.rt{fill:none;stroke:var(--route);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 0 #fff) drop-shadow(0 1px 2px #0003)}
 .pl{fill:none;stroke-width:3;stroke-linecap:round;stroke-dasharray:1 8;opacity:.9}
 @media (prefers-reduced-motion:no-preference){.pl{animation:flow 1.2s linear infinite}.rt.draw{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);animation:draw 1.6s ease-out forwards}.pulse{animation:pulse 2s ease-out infinite;transform-box:fill-box;transform-origin:center}}
 @keyframes flow{to{stroke-dashoffset:-20}}
@@ -146,7 +153,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .maptools{position:absolute;top:12px;inset-inline-end:12px;display:grid;gap:8px;z-index:3}
 .daypills{position:absolute;top:12px;inset-inline-start:12px;inset-inline-end:64px;z-index:3;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-block:2px}
 .daypills button{border-radius:999px;padding:5px 12px;font-weight:600;font-size:.82rem;white-space:nowrap;background:#fff;color:var(--ink);border:1.5px solid var(--c,var(--line));box-shadow:var(--shadow)}
-.daypills button[aria-pressed="true"]{background:var(--c,var(--ink));border-color:var(--c,var(--ink));color:#fff}
+.daypills button[aria-pressed="true"]{background:var(--c,var(--olive));border-color:var(--c,var(--olive));color:#fff}
 .mpop{position:absolute;z-index:4;inset:auto 12px 12px 12px;max-width:420px;margin-inline:auto;border-radius:16px;overflow:hidden;background:#fff;box-shadow:var(--shadow-lg);display:grid;grid-template-columns:1fr 110px;min-height:110px}
 .mpop.noimg{grid-template-columns:1fr}
 .mpop img{width:110px;height:100%;object-fit:cover;grid-column:2;grid-row:1}
@@ -156,7 +163,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 
 .tabs{position:sticky;top:calc(var(--sa-top) + 8px);z-index:20;display:flex;gap:2px;margin-top:20px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none;background:var(--bg2)!important;border:1px solid var(--line)!important;backdrop-filter:none!important}
 .tab{flex:1;border:0;background:none;padding:9px 12px;border-radius:10px;font-weight:600;color:var(--muted);white-space:nowrap;display:flex;gap:6px;align-items:center;justify-content:center}
-.tab[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
+.tab[aria-selected="true"]{background:var(--olive);color:#fff;box-shadow:var(--shadow)}
+.tab[aria-selected="true"] .n{color:#ffffffb3}
 .tab .n{font-size:.72rem;color:var(--dim)}
 .panel{padding-top:16px}
 
@@ -266,7 +274,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .addrow{display:flex;gap:8px;margin-top:10px}
 .addrow input{flex:1;min-width:0}
 
-.fab{position:fixed;bottom:calc(22px + var(--sa-bottom));left:50%;transform:translateX(-50%);z-index:25;padding:14px 24px;font-size:1.02rem;box-shadow:0 8px 24px #e0453a55}
+.fab{position:fixed;bottom:calc(22px + var(--sa-bottom));left:50%;transform:translateX(-50%);z-index:25;padding:14px 24px;font-size:1.02rem;box-shadow:0 8px 24px #b8531a55}
 .scrim{position:fixed;inset:0;background:#1b1f2466;z-index:40;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px max(18px,var(--sa-left)) calc(18px + var(--sa-bottom)) max(18px,var(--sa-right));display:grid;gap:12px;box-shadow:var(--shadow-lg)}
 @media (min-width:700px){.scrim{align-items:center}.sheet{border-radius:22px;max-height:88vh}}
@@ -313,7 +321,7 @@ textarea{min-height:90px;resize:vertical}
 .isum .bad{color:var(--orange)}
 .isum svg{width:16px;height:16px;vertical-align:-3px}
 .chip.trk{font:inherit;font-weight:600;font-size:.85rem;cursor:pointer}
-.chip.trk.on{color:var(--green)}
+.chip.trk.on{color:var(--olive)}
 .chip.trk.bad{color:var(--orange)}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
@@ -327,6 +335,7 @@ textarea{min-height:90px;resize:vertical}
 <body>
 <div id="app"><div class="loading">פותח את היומן…</div></div>
 
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
@@ -354,9 +363,10 @@ function parseCoords(s){
   const m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || s.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || s.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
   if(!m) return null; const lat=+m[1], lng=+m[2]; if(Math.abs(lat)>90||Math.abs(lng)>180) return null; return {lat,lng};
 }
-const DAYC = ["#E0453A","#D9730D","#0B8F84","#6D4ED8","#1F9254","#C2255C","#1C74D4"];
-const dayColor = (t, date) => { if(!date||!t?.start) return "#8A94A3"; const n=dayDiff(t.start,date); return DAYC[((n%7)+7)%7]; };
+const DAYC = ["#C2620F","#4F7A3A","#8C6D3F","#2E7D6B","#B5473A","#9A7B12","#35633B"];
+const dayColor = (t, date) => { if(!date||!t?.start) return "#8F8B74"; const n=dayDiff(t.start,date); return DAYC[((n%7)+7)%7]; };
 const ICONS = {
+  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>',
   back:'<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   gear:'<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
@@ -385,8 +395,8 @@ const ICONS = {
 };
 const ico = (k,cls="") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${ICONS[k]||ICONS.other}</svg>`;
 const PLAN_TYPES = {visit:"ביקור",nature:"טבע",stay:"לינה",food:"אוכל",shop:"קניות",flight:"טיסה",car:"נסיעה",other:"אחר"};
-const TYPE_C = {visit:"#1C74D4",nature:"#1F9254",stay:"#6D4ED8",food:"#D9730D",shop:"#C2255C",flight:"#E0453A",car:"#0B8F84",other:"#5F6B7A"};
-const DOC_CATS = {flight:["טיסות","#E0453A"],stay:["לינה","#6D4ED8"],car:["רכב ותחבורה","#0B8F84"],ticket:["כרטיסים והזמנות","#C2255C"],insurance:["ביטוח","#1F9254"],passport:["דרכונים","#1C74D4"],other:["אחר","#5F6B7A"]};
+const TYPE_C = {visit:"#3C6E8F",nature:"#4F7A3A",stay:"#7A5C3E",food:"#C2620F",shop:"#B5473A",flight:"#B8531A",car:"#2E7D6B",other:"#66654F"};
+const DOC_CATS = {flight:["טיסות","#B8531A"],stay:["לינה","#7A5C3E"],car:["רכב ותחבורה","#2E7D6B"],ticket:["כרטיסים והזמנות","#B5473A"],insurance:["ביטוח","#4F7A3A"],passport:["דרכונים","#3C6E8F"],other:["אחר","#66654F"]};
 
 
 /* ---------- Geo data (country shapes, city names) — served next to the app and cached for offline ---------- */
@@ -473,12 +483,12 @@ class SvgMap {
       m.on("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); }); });
     this.stops.forEach((p,i)=>{ const [x,y]=this.screen(p.lng,p.lat); if(x<-40||y<-40||x>this.w+40||y>this.h+40) return;
       const m=g.append("g").attr("class","mk").attr("transform",`translate(${x},${y})`);
-      if(i===this.stops.length-1) m.append("circle").attr("class","pulse").attr("r",16).attr("fill","#E0453A");
+      if(i===this.stops.length-1) m.append("circle").attr("class","pulse").attr("r",16).attr("fill","#B8531A");
       const ph=p.photos?.find(a=>assetSrc(a));
       if(ph){ const id="cl"+(++clipN); this.defs.append("clipPath").attr("id",id).append("circle").attr("r",17);
-        m.append("circle").attr("r",20).attr("fill","#fff").attr("stroke","#E0453A").attr("stroke-width",3);
+        m.append("circle").attr("r",20).attr("fill","#fff").attr("stroke","#B8531A").attr("stroke-width",3);
         m.append("image").attr("href",assetSrc(ph)).attr("x",-17).attr("y",-17).attr("width",34).attr("height",34).attr("preserveAspectRatio","xMidYMid slice").attr("clip-path",`url(#${id})`);
-      } else { m.append("circle").attr("class","dot").attr("r",12).attr("fill","#E0453A"); m.append("text").text(i+1); }
+      } else { m.append("circle").attr("class","dot").attr("r",12).attr("fill","#B8531A"); m.append("text").text(i+1); }
       if(showLabels) g.append("text").attr("class","mlabel").attr("x",x-24).attr("y",y+4).text(p.title||"");
       m.on("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); }); });
   }
@@ -549,7 +559,7 @@ class LeafMap {
     for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
       L.polyline([ll(a),ll(b)],{color:dayColor(this.trip,b.date),weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
     // The real route: recorded tracks, or a line through the stops on days without one.
-    const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E0453A",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
+    const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E07020",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
     for(const tr of this.tracks){ let seg=[], prev=null;
       for(const p of tr.pts){ if(prev&&p[2]-prev[2]>10800){ route(seg); seg=[]; } seg.push([p[1],p[0]]); prev=p; }   // a 3h gap (flight, phone off) breaks the line
       route(seg); }
@@ -578,8 +588,100 @@ class LeafMap {
   }
   destroy(){ this.ro.disconnect(); this.m.remove(); this.host.innerHTML=""; }
 }
-// Leaflet comes from a CDN on the web; if it couldn't load (first visit offline) the vector map still works.
-const TripMap = window.L ? LeafMap : SvgMap;
+
+/* ---------- Globe map (MapLibre GL) ----------
+   A 3D globe that zooms down to the street, like Google Earth, with no API key: satellite imagery (Esri) or a
+   street map (CARTO), switched with the layers button. Country shapes lie under the tiles, so with no connection
+   the route, places and photos still show on the globe. Same interface as LeafMap/SvgMap. */
+const MAP_MODE_KEY="tj-map-mode";
+const mapMode=()=>{ try{ return localStorage.getItem(MAP_MODE_KEY)||"sat"; }catch(e){ return "sat"; } };
+const ROUTE_C="#E07020";
+function globeStyle(mode){
+  const vis=on=>({visibility:on?"visible":"none"});
+  return {version:8,projection:{type:"globe"},
+    sky:{"atmosphere-blend":["interpolate",["linear"],["zoom"],0,1,5,1,7,0]},
+    sources:{
+      land:{type:"geojson",data:{type:"FeatureCollection",features:COUNTRIES}},
+      sat:{type:"raster",tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19,
+        attribution:'Imagery © <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics'},
+      satlabels:{type:"raster",tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19},
+      streets:{type:"raster",tiles:["a","b","c","d"].map(s=>`https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`),tileSize:256,maxzoom:19,
+        attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'},
+    },
+    layers:[
+      {id:"sea",type:"background",paint:{"background-color":"#BFD4DE"}},
+      {id:"land",type:"fill",source:"land",paint:{"fill-color":"#E9E4D4"}},
+      {id:"land-line",type:"line",source:"land",paint:{"line-color":"#B9B096","line-width":.6}},
+      {id:"streets",type:"raster",source:"streets",layout:vis(mode==="map")},
+      {id:"sat",type:"raster",source:"sat",layout:vis(mode==="sat")},
+      {id:"satlabels",type:"raster",source:"satlabels",layout:vis(mode==="sat")},
+    ]};
+}
+class GlobeMap {
+  constructor(host, opts={}){
+    this.host=host; this.opts=opts; host.classList.add("map","globe");
+    this.stops=[]; this.plans=[]; this.tracks=[]; this.trip=null; this.animateNext=false; this.markers=[]; this.ready=false; this.queue=[];
+    const m=this.m=new maplibregl.Map({container:host,style:globeStyle(mapMode()),center:[15,35],zoom:1.2,minZoom:.5,maxZoom:18.5,
+      attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false,touchPitch:false,renderWorldCopies:false,fadeDuration:0});
+    m.touchZoomRotate.disableRotation();
+    m.on("load",()=>{ this.addLayers(); this.ready=true; this.draw(); const q=this.queue; this.queue=[]; q.forEach(f=>f()); });
+    m.on("moveend",()=>this.opts.onMove&&this.opts.onMove(this.center()));
+    m.on("zoomend",()=>this.labels());
+    m.on("click",e=>{ const f=this.ready&&m.queryRenderedFeatures(e.point,{layers:["plans"]})[0];
+      if(f){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank(); });
+    m.on("mouseenter","plans",()=>m.getCanvas().style.cursor="pointer"); m.on("mouseleave","plans",()=>m.getCanvas().style.cursor="");
+    this.ro=new ResizeObserver(()=>m.resize()); this.ro.observe(host);
+  }
+  later(f){ if(this.ready) f(); else this.queue.push(f); }
+  addLayers(){
+    const m=this.m, empty={type:"FeatureCollection",features:[]};
+    for(const id of ["planlines","route","plans"]) m.addSource(id,{type:"geojson",data:empty});
+    m.addLayer({id:"planlines",type:"line",source:"planlines",layout:{"line-cap":"round"},paint:{"line-color":["get","c"],"line-width":3,"line-dasharray":[.1,2.6],"line-opacity":.95}});
+    m.addLayer({id:"route-case",type:"line",source:"route",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#fff","line-width":8,"line-opacity":.9}});
+    m.addLayer({id:"route",type:"line",source:"route",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":ROUTE_C,"line-width":4.5}});
+    m.addLayer({id:"plans",type:"circle",source:"plans",paint:{"circle-radius":7,"circle-color":["get","c"],"circle-stroke-color":"#fff","circle-stroke-width":2.5}});
+  }
+  setMode(mode){ try{ localStorage.setItem(MAP_MODE_KEY,mode); }catch(e){}
+    this.later(()=>{ for(const id of ["streets"]) this.m.setLayoutProperty(id,"visibility",mode==="map"?"visible":"none");
+      for(const id of ["sat","satlabels"]) this.m.setLayoutProperty(id,"visibility",mode==="sat"?"visible":"none"); }); }
+  setData(stops, plans, trip, tracks=[]){ this.stops=stops; this.plans=plans; this.trip=trip; this.tracks=tracks; if(this.ready) this.draw(); }
+  draw(){
+    const m=this.m, line=c=>({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:c}});
+    const pl=[]; for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
+      pl.push({type:"Feature",properties:{c:dayColor(this.trip,b.date)},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
+    m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
+    const segs=[];
+    for(const tr of this.tracks){ let seg=[], prev=null;
+      for(const p of tr.pts){ if(prev&&p[2]-prev[2]>10800){ if(seg.length>1) segs.push(seg); seg=[]; } seg.push([p[0],p[1]]); prev=p; }  // a 3h gap breaks the line
+      if(seg.length>1) segs.push(seg); }
+    const tracked=new Set(this.tracks.map(t=>t.date)), loose=this.stops.filter(p=>!tracked.has(p.date)).map(p=>[p.lng,p.lat]);
+    if(loose.length>1) segs.push(loose);
+    m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
+    m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date)},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
+    for(const mk of this.markers) mk.remove(); this.markers=[];
+    this.stops.forEach((p,i)=>{
+      const ph=p.photos?.find(a=>assetSrc(a)), last=i===this.stops.length-1, el=document.createElement("div");
+      el.className="gmk"; el.innerHTML=(ph?`<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt=""></div>`:`<div class="mknum${last?" last":""}">${i+1}</div>`)+`<span class="mtip">${esc(p.title||p.place||"")}</span>`;
+      el.addEventListener("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); });
+      this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m)); });
+    this.labels();
+  }
+  labels(){ this.host.classList.toggle("showlabels",this.m.getZoom()>=13); }
+  center(){ const c=this.m.getCenter().wrap(); return {lng:c.lng,lat:c.lat}; }
+  centerOn(c,k,animate=true){ const z=Math.max(1,zoomOfK(this.host.clientWidth,k||900)-1);
+    this.later(()=>animate?this.m.flyTo({center:[c.lng,c.lat],zoom:z,duration:900,essential:true}):this.m.jumpTo({center:[c.lng,c.lat],zoom:z})); }
+  fit(pts,opt={}){
+    if(!pts.length){ this.later(()=>this.m.jumpTo({center:[15,35],zoom:1.2})); return; }
+    if(pts.length===1||opt.k) return this.centerOn({lng:pts[0][0],lat:pts[0][1]}, opt.k||900, opt.animate!==false);
+    let w=180,s=90,e=-180,n=-90; for(const p of pts){ w=Math.min(w,p[0]); e=Math.max(e,p[0]); s=Math.min(s,p[1]); n=Math.max(n,p[1]); }
+    const pad=opt.pad||40;
+    this.later(()=>this.m.fitBounds([[w,s],[e,n]],{padding:{top:opt.padTop||60,bottom:pad,left:pad,right:pad},maxZoom:15,duration:opt.animate===false?0:900}));
+  }
+  destroy(){ this.ro.disconnect(); for(const mk of this.markers) mk.remove(); this.m.remove(); this.host.innerHTML=""; this.host.classList.remove("globe","showlabels"); }
+}
+function webglOK(){ try{ const c=document.createElement("canvas"); return !!(c.getContext("webgl2")||c.getContext("webgl")); }catch(e){ return false; } }
+// The globe needs WebGL; the libraries come from a CDN on the web, so each map falls back to the next if missing.
+const TripMap = window.maplibregl && webglOK() ? GlobeMap : window.L ? LeafMap : SvgMap;
 
 /* ---------- Local store: IndexedDB. Every trip, item and file lives on the device first. ----------
    trips  {id, ...Trip}            items {tripId, id, ...Item}   (deleted:true = tombstone)
@@ -710,7 +812,7 @@ function homeHTML(){
   if(past.length) html+=`<div class="sec"><h3>טיולים שהיו</h3></div><div class="cards">${past.map(card).join("")}</div>`;
   return html+tools+`</div>`;
 }
-function logoSvg(){ return `<svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="#E0453A" stroke-width="2.5" stroke-dasharray="4 4"/><path d="M9 27c4-1 5-11 11-11s5 7 11 4" fill="none" stroke="#1B1F24" stroke-width="3" stroke-linecap="round"/><circle cx="9" cy="27" r="3.4" fill="#E0453A"/><circle cx="31" cy="20" r="3.4" fill="#fff" stroke="#E0453A" stroke-width="2.5"/></svg>`; }
+function logoSvg(){ return `<svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#E3EBD8" stroke="#4F7A3A" stroke-width="2.5" stroke-dasharray="4 4"/><path d="M9 27c4-1 5-11 11-11s5 7 11 4" fill="none" stroke="#E07020" stroke-width="3.2" stroke-linecap="round"/><circle cx="9" cy="27" r="3.6" fill="#B8531A"/><circle cx="31" cy="20" r="3.4" fill="#FAF8F2" stroke="#4F7A3A" stroke-width="2.5"/></svg>`; }
 function coverArt(t){
   let s=0; for(const c of (t.id||"x")) s=(s*31+c.charCodeAt(0))>>>0; const r=()=>((s=(s*1103515245+12345)>>>0)/4294967296);
   const c1=DAYC[Math.floor(r()*7)], c2=DAYC[Math.floor(r()*7)], gid="g"+s;
@@ -726,11 +828,13 @@ function renderTrip(){
    <div class="wrap">
     <div class="stats" id="stats"></div>
     <div class="stamps" id="stamps"></div>
-    <div class="mapbox"><div id="map"></div><div class="daypills" id="daypills"></div><div class="maptools"><button class="iconbtn glass" id="mfit" aria-label="הצג את כל המסלול">${ico("fit")}</button></div><div id="mpop"></div></div>
+    <div class="mapbox"><div id="map"></div><div class="daypills" id="daypills"></div><div class="maptools"><button class="iconbtn glass" id="mfit" aria-label="הצג את כל המסלול">${ico("fit")}</button><button class="iconbtn glass" id="mlayer" aria-label="לוויין או מפה" hidden>${ico("layers")}</button></div><div id="mpop"></div></div>
     <div class="tabs glass" role="tablist" id="tabs"></div>
     <div class="panel" id="panel"></div></div>
    <button class="btn fab" id="fab" hidden></button>`;
   S.map=new TripMap($("#map"),{onMarker:showPop, onBlank:()=>{ $("#mpop").innerHTML=""; }});
+  const ml=$("#mlayer"); if(S.map.setMode){ ml.hidden=false; const lbl=()=>ml.title=mapMode()==="sat"?"עבור למפת רחובות":"עבור לתצלום לוויין"; lbl();
+    ml.onclick=()=>{ const m=mapMode()==="sat"?"map":"sat"; S.map.setMode(m); lbl(); toast(m==="sat"?"תצלום לוויין":"מפת רחובות",1400); }; }
   $("#mfit").onclick=()=>{ S.dayFilter=null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); };
   renderTripHead(); renderTripBody();
 }
@@ -749,7 +853,7 @@ function stopPoints(){ return stopsOf(S.items).filter(s=>s.lat!=null && (!S.dayF
 function trackList(){ return tracksOf(S.items).filter(t=>!S.dayFilter || t.date===S.dayFilter); }
 function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]).concat(sampleTrack(trackList(),10)); S.map.fit(pts,{animate,padTop:64}); }
 function showPop(p){
-  const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#E0453A" : dayColor(t,p.date);
+  const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#B8531A" : dayColor(t,p.date);
   const img0 = p.kind==="stop" ? p.photos?.[0] : p.photo; const img=assetSrc(img0);
   const n = p.date&&t.start ? dayDiff(t.start,p.date)+1 : null;
   box.innerHTML=`<div class="mpop ${img?"":"noimg"}" style="--c:${c}">${img?`<img src="${esc(img)}" alt="">`:""}<div class="b"><h4>${esc(p.title||p.place||"")}</h4><div class="tags"><span class="tag t">${p.kind==="stop"?"ביומן":esc(PLAN_TYPES[p.type]||"")}</span>${n>0?`<span class="tag">יום ${n}</span>`:""}</div><div class="acts"><a class="lnk go" href="${gmaps(p.lat,p.lng)}" target="_blank" rel="noopener">${ico("map")}גוגל מפות</a><button class="lnk" id="popgo">לפרטים</button></div></div><button class="x" aria-label="סגור">×</button></div>`;

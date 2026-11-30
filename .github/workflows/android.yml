@@ -73,11 +73,13 @@ jobs:
         run: |
           # The app downloads www.zip by itself when version.json says it's newer. minApk = the first build whose
           # native side (Java, plugins, config) this web code needs; when it changes, a new APK must be installed.
-          HASH=$(cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java package-lock.json capacitor.config.json patch-android.mjs | sha256sum | cut -c1-16)
+          # Native side = our Java, the Capacitor config and patches, and the Capacitor plugin versions (not web-only libraries).
+          HASH=$( (cat overlay/app/src/main/java/io/github/ohadavraham85/traveljournal/*.java capacitor.config.json patch-android.mjs; node -e 'const d=require("./package.json").dependencies;console.log(Object.keys(d).filter(k=>/capacitor/.test(k)).sort().map(k=>k+"@"+d[k]).join(","))') | sha256sum | cut -c1-16)
           PREV=$(gh release download android-latest -p version.json -O - 2>/dev/null || echo '{}')
-          MIN=$(echo "$PREV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};console.log(j.nativeHash===process.argv[1]&&j.minApk?j.minApk:process.argv[2])})' "$HASH" "${{ github.run_number }}")
+          # hashVersion 2 = this formula; switching formulas from build 10 (same native code) keeps its minApk.
+          MIN=$(echo "$PREV" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};const same=j.hashVersion===2?j.nativeHash===process.argv[1]:!!j.minApk;console.log(same&&j.minApk?j.minApk:process.argv[2])})' "$HASH" "${{ github.run_number }}")
           (cd www && zip -qr ../www.zip .)
-          echo "{\"web\":${{ github.run_number }},\"minApk\":$MIN,\"nativeHash\":\"$HASH\"}" > version.json
+          echo "{\"web\":${{ github.run_number }},\"minApk\":$MIN,\"nativeHash\":\"$HASH\",\"hashVersion\":2}" > version.json
           cat version.json
 
       - uses: actions/upload-artifact@v4

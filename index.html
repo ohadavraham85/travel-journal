@@ -283,6 +283,14 @@ html,body{margin:0}
 .here .btn svg{width:16px;height:16px}
 .isum{display:grid;gap:4px;background:var(--night2);border-radius:16px;padding:12px 14px;font-weight:600}
 .isum .bad{color:var(--orange)}
+.chip.trk{font:inherit;font-weight:800;font-size:.85rem;cursor:pointer}
+.chip.trk.on{color:var(--green);border-color:#62d98f88;background:#0b1226b3}
+.chip.trk.bad{color:var(--orange);border-color:#ff9f4588;background:#0b1226b3}
+.chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+@media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
+.steps{margin:0;padding-inline-start:20px;display:grid;gap:6px;color:var(--ink);font-weight:600;line-height:1.45}
+.jhead .tkm{display:inline-flex;align-items:center;gap:4px;color:var(--gold);font-size:.85rem;margin-inline-start:auto}
+.jhead .tkm svg{width:13px;height:13px}
 </style>
 </head>
 <body>
@@ -382,7 +390,7 @@ class TripMap {
     this.defs=this.svg.append("defs");
     this.gLand=this.svg.append("g").attr("class","land");
     this.gOver=this.svg.append("g");
-    this.t=d3.zoomIdentity; this.stops=[]; this.plans=[]; this.hi=new Set(); this.trip=null;
+    this.t=d3.zoomIdentity; this.stops=[]; this.plans=[]; this.tracks=[]; this.hi=new Set(); this.trip=null;
     this.zoom=d3.zoom().scaleExtent([1,6000]).on("zoom",e=>{ this.t=e.transform; this.apply(); }).on("end",()=>this.opts.onMove&&this.opts.onMove(this.center()));
     this.svg.call(this.zoom).on("dblclick.zoom",null).on("click",()=>this.opts.onBlank&&this.opts.onBlank());
     this.ro=new ResizeObserver(()=>this.resize()); this.ro.observe(host);
@@ -401,9 +409,10 @@ class TripMap {
     else if(keep) this.centerOn(keep,keepK,false); else this.apply();
   }
   paintHi(){ this.gLand.selectAll("path").classed("hi",d=>this.hi.has(d.id)); }
-  setData(stops, plans, trip){
-    this.stops=stops; this.plans=plans; this.trip=trip;
+  setData(stops, plans, trip, tracks=[]){
+    this.stops=stops; this.plans=plans; this.trip=trip; this.tracks=tracks;
     this.hi=new Set(); for(const s of [...stops,...plans]){ const c=countryAt(s.lng,s.lat); if(c) this.hi.add(c.id); }
+    for(const p of sampleTrack(tracks,40)){ const c=countryAt(p[0],p[1]); if(c) this.hi.add(c.id); }
     this.paintHi(); this.apply();
   }
   screen(lng,lat){ return this.t.apply(this.proj([lng,lat])); }
@@ -427,7 +436,12 @@ class TripMap {
         g.append("circle").attr("class","cdot").attr("cx",x).attr("cy",y).attr("r",2.2); g.append("text").attr("class","clabel").attr("x",x-5).attr("y",y+4).text(p[0]); if(++n>60) break; } }
     for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
       g.append("path").attr("class","pl").attr("stroke",dayColor(this.trip,b.date)).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
-    const sp=this.stops.map(p=>[p.lng,p.lat]);
+    // Recorded GPS track = the real route. Days without a track fall back to a line through that day's stops.
+    let anim=null;
+    for(const tr of this.tracks){ const d=this.trackLine(tr.pts); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
+    const tracked=new Set(this.tracks.map(t=>t.date));
+    const sp=this.stops.filter(p=>!tracked.has(p.date)).map(p=>[p.lng,p.lat]);
+    if(anim&&this.animateNext&&sp.length<2){ const L=anim.node().getTotalLength(); anim.classed("draw",true).style("--len",L); this.animateNext=false; }
     if(sp.length>1){ const p=g.append("path").attr("class","rt").attr("d",this.line(sp)); if(this.animateNext){ const L=p.node().getTotalLength(); p.classed("draw",true).style("--len",L); this.animateNext=false; } }
     const showLabels=k>=150;
     this.plans.forEach(p=>{ const [x,y]=this.screen(p.lng,p.lat); if(x<-30||y<-30||x>this.w+30||y>this.h+30) return; const c=dayColor(this.trip,p.date);
@@ -444,6 +458,19 @@ class TripMap {
       } else { m.append("circle").attr("class","dot").attr("r",12).attr("fill","#FFC74A"); m.append("text").text(i+1); }
       if(showLabels) g.append("text").attr("class","mlabel").attr("x",x-24).attr("y",y+4).text(p.title||"");
       m.on("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); }); });
+  }
+  trackLine(pts){
+    // Straight segments in screen space, skipping points closer than ~1.5px to the last one drawn.
+    let d="", lx=null, ly=null, prev=null;
+    for(const p of pts){
+      const [x,y]=this.screen(p[0],p[1]);
+      // A gap of more than 3 hours (phone off, a flight) starts a new segment instead of a straight line across.
+      const gap=prev&&p[2]-prev[2]>10800;
+      if(lx==null||gap){ d+=`M${x.toFixed(1)},${y.toFixed(1)}`; lx=x; ly=y; }
+      else if(Math.abs(x-lx)+Math.abs(y-ly)>1.5){ d+=`L${x.toFixed(1)},${y.toFixed(1)}`; lx=x; ly=y; }
+      prev=p;
+    }
+    return /L/.test(d)?d:"";
   }
   center(){ if(!this.proj) return null; const ll=this.proj.invert(this.t.invert([this.w/2,this.h/2])); return {lng:ll[0],lat:ll[1]}; }
   centerOn(c,k,animate=true){
@@ -487,6 +514,9 @@ const Store = {
   getBlob: id => IDB.run("blobs","readonly",s=>s.get(id)),
   putBlob: (id,blob,type) => IDB.run("blobs","readwrite",s=>{ s.put({id,blob,type}); }),
   delBlobs: ids => IDB.run("blobs","readwrite",s=>{ for(const id of ids) s.delete(id); }),
+  getItem: (tripId,id) => IDB.run("items","readonly",s=>s.get([tripId,id])),
+  getMeta: k => IDB.run("meta","readonly",s=>s.get(k)).then(r=>r?.v),
+  putMeta: (k,v) => IDB.run("meta","readwrite",s=>{ s.put({k,v}); }),
 };
 const refsOf = it => [...(it.files||[]),...(it.photos||[]),...(it.photo?[it.photo]:[]),...(it.cover?[it.cover]:[])].filter(a=>a&&a.id);
 async function ensureUrls(refs){
@@ -523,6 +553,7 @@ async function boot(){
   await loadTrips();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
+  resumeTracking();
 }
 function currentTrip(){ const v=S.view; return v.name==="trip" ? S.trips.get(v.id) : null; }
 function route(){
@@ -539,11 +570,17 @@ function openTrip(id){
 const byWhen = (a,b) => (a.date||"9999").localeCompare(b.date||"9999") || (a.time||"").localeCompare(b.time||"") || (a.createdAt||0)-(b.createdAt||0);
 const stopsOf = items => items.filter(i=>i.kind==="stop").sort(byWhen);
 const plansOf = items => items.filter(i=>i.kind==="plan").sort(byWhen);
+// kind:"track" — one item per day, id "trk-YYYY-MM-DD", pts:[[lng,lat,unixSeconds],…] recorded by the Android app.
+const tracksOf = items => items.filter(i=>i.kind==="track"&&i.pts?.length>1).sort((a,b)=>a.date.localeCompare(b.date));
+function trackKm(pts){ let km=0; for(let i=1;i<pts.length;i++) if(pts[i][2]-pts[i-1][2]<=10800) km+=hav(pts[i-1],pts[i]); return km; }
+function sampleTrack(tracks,every){ const out=[]; for(const t of tracks) for(let i=0;i<t.pts.length;i+=every) out.push(t.pts[i]); for(const t of tracks) if(t.pts.length) out.push(t.pts[t.pts.length-1]); return out; }
 function statsOf(trip, items){
-  const stops=stopsOf(items).filter(s=>s.lat!=null);
-  let km=0; for(let i=1;i<stops.length;i++) km+=hav([stops[i-1].lng,stops[i-1].lat],[stops[i].lng,stops[i].lat]);
+  const stops=stopsOf(items).filter(s=>s.lat!=null), tracks=tracksOf(items), tracked=new Set(tracks.map(t=>t.date));
+  let km=tracks.reduce((n,t)=>n+trackKm(t.pts),0);
+  const loose=stops.filter(s=>!tracked.has(s.date)); for(let i=1;i<loose.length;i++) km+=hav([loose[i-1].lng,loose[i-1].lat],[loose[i].lng,loose[i].lat]);
   let pkm=0; const pl=plansOf(items).filter(p=>p.lat!=null); for(let i=1;i<pl.length;i++) pkm+=hav([pl[i-1].lng,pl[i-1].lat],[pl[i].lng,pl[i].lat]);
-  const cs=new Map(); (stops.length?stops:pl).forEach(s=>{ const c=countryAt(s.lng,s.lat); if(c) cs.set(c.id,countryName(c)); });
+  const cs=new Map(); (stops.length||tracks.length?stops:pl).forEach(s=>{ const c=countryAt(s.lng,s.lat); if(c) cs.set(c.id,countryName(c)); });
+  for(const p of sampleTrack(tracks,40)){ const c=countryAt(p[0],p[1]); if(c) cs.set(c.id,countryName(c)); }
   const photos=items.filter(i=>i.kind==="stop").reduce((n,s)=>n+(s.photos?.length||0),0);
   const days = trip.start&&trip.end ? dayDiff(trip.start,trip.end)+1 : 0;
   return {km, pkm, countries:[...cs.values()], photos, days, stops:stopsOf(items).length, places:plansOf(items).length};
@@ -610,14 +647,16 @@ function renderTripHead(){
   const t=currentTrip(); const h=$("#thero"); if(!t||!h) return;
   const today=todayStr(); const inDays=t.start?dayDiff(today,t.start):null;
   const when = inDays==null?"": inDays>1?`<span class="chip gold">עוד ${inDays} ימים</span>`: inDays===0?`<span class="chip gold">יוצאים היום!</span>`: inDays===1?`<span class="chip gold">יוצאים מחר!</span>`: (t.end&&t.end>=today)?`<span class="chip gold">בדרכים · יום ${1-inDays}</span>`:"";
-  h.innerHTML=`${coverHTML(t)}<div class="topbar band"><button class="iconbtn glass" id="back" aria-label="חזרה לכל הטיולים">${ico("back")}</button><span class="sp"></span>${shareChip(t)}${S.canWrite?`<button class="iconbtn glass" id="tset" aria-label="הגדרות הטיול">${ico("gear")}</button>`:""}</div>
+  h.innerHTML=`${coverHTML(t)}<div class="topbar band"><button class="iconbtn glass" id="back" aria-label="חזרה לכל הטיולים">${ico("back")}</button><span class="sp"></span>${S.canWrite?trackChip(t):""}${shareChip(t)}${S.canWrite?`<button class="iconbtn glass" id="tset" aria-label="הגדרות הטיול">${ico("gear")}</button>`:""}</div>
     <div class="tt wrap"><div class="row"><span class="chip glass">${esc(rangeText(t))}</span>${when}</div><h1 id="tname">${esc(t.name||"טיול")}</h1>${t.desc?`<div class="desc">${esc(t.desc)}</div>`:""}</div>`;
   $("#back").onclick=()=>go("home");
   const ts=$("#tset"); if(ts) ts.onclick=()=>tripSheet(currentTrip());
+  const tk=$("#ttrack"); if(tk) tk.onclick=()=>trackSheet(currentTrip());
 }
 function planPoints(){ return plansOf(S.items).filter(i=>i.lat!=null && (!S.dayFilter || i.date===S.dayFilter)); }
 function stopPoints(){ return stopsOf(S.items).filter(s=>s.lat!=null && (!S.dayFilter || s.date===S.dayFilter)); }
-function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]); S.map.fit(pts,{animate,padTop:64}); }
+function trackList(){ return tracksOf(S.items).filter(t=>!S.dayFilter || t.date===S.dayFilter); }
+function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]).concat(sampleTrack(trackList(),10)); S.map.fit(pts,{animate,padTop:64}); }
 function showPop(p){
   const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#FFC74A" : dayColor(t,p.date);
   const img0 = p.kind==="stop" ? p.photos?.[0] : p.photo; const img=assetSrc(img0);
@@ -632,10 +671,10 @@ function renderTripBody(){
   const stats=[[st.days||"–","ימים","#FFC74A"],[st.places,"מקומות","#3FD6CB"],[fmtKm(st.km||st.pkm),st.km?"ק״מ שעשינו":"ק״מ במסלול","#FF5A6E"],[st.countries.length,"מדינות","#9B87FF"],[st.photos,"תמונות","#62D98F"]];
   $("#stats").innerHTML=stats.map(([v,l,c])=>`<div class="stat" style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("");
   $("#stamps").innerHTML=st.countries.map(c=>`<span class="stamp">${esc(c)}</span>`).join("");
-  const dates=[...new Set(plansOf(S.items).concat(stopsOf(S.items)).filter(i=>i.lat!=null).map(i=>i.date).filter(Boolean))].sort();
+  const dates=[...new Set(plansOf(S.items).concat(stopsOf(S.items)).filter(i=>i.lat!=null).concat(tracksOf(S.items)).map(i=>i.date).filter(Boolean))].sort();
   $("#daypills").innerHTML = dates.length>1 ? `<button aria-pressed="${!S.dayFilter}" data-df="">כל הימים</button>`+dates.map(d=>{ const n=t.start?dayDiff(t.start,d)+1:null; return `<button style="--c:${dayColor(t,d)}" aria-pressed="${S.dayFilter===d}" data-df="${d}">${n>0?`יום ${n}`:esc(fmtShort.format(parseD(d)))}</button>`; }).join("") : "";
   $("#daypills").querySelectorAll("[data-df]").forEach(b=>b.onclick=()=>{ S.dayFilter=b.dataset.df||null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); });
-  S.map.setData(stopPoints(), planPoints(), t);
+  S.map.setData(stopPoints(), planPoints(), t, trackList());
   if(S.itemsLoaded && !S.fitted){ S.fitted=true; S.map.animateNext=true; fitTrip(false); }
   const cnt={plan:st.places, journal:st.stops, docs:S.items.filter(i=>i.kind==="doc").length, check:S.items.filter(i=>i.kind==="check").length};
   const tabs=[["plan","תכנון"],["journal","יומן"],["docs","מסמכים"],["check","רשימות"]];
@@ -679,9 +718,10 @@ function renderJournal(p,t){
   if(!stops.length){ p.innerHTML=`<div class="empty"><h3>היומן מחכה לרגע הראשון</h3>בכל מקום שעוצרים בו: תמונות, כמה מילים והמיקום. תמונה מהטלפון עם מיקום פעיל ממלאת את המקום והשעה לבד, והמסלול נצבע בזהב על המפה.${S.canWrite?`<div style="margin-top:16px"><button class="btn" id="first">${ico("cam")}רגע ראשון</button></div>`:""}</div>`; const f=$("#first"); if(f) f.onclick=()=>stopSheet(null); return; }
   const groups=new Map(); stops.forEach((s,i)=>{ s._n=i+1; const k=s.date||""; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(s); });
   let prev=null, html="";
+  const trk=new Map(tracksOf(S.items).map(x=>[x.date,trackKm(x.pts)]));
   for(const [d,list] of groups){
-    const n=d&&t.start?dayDiff(t.start,d)+1:null;
-    html+=`<div class="jday" style="--c:${dayColor(t,d)}"><div class="jhead"><b>${d?(n>0?`יום ${n}`:"לפני"):"בלי תאריך"}</b>${d?`<span>${esc(fmtDay.format(parseD(d)))}</span>`:""}</div>`;
+    const n=d&&t.start?dayDiff(t.start,d)+1:null, tk=trk.get(d);
+    html+=`<div class="jday" style="--c:${dayColor(t,d)}"><div class="jhead"><b>${d?(n>0?`יום ${n}`:"לפני"):"בלי תאריך"}</b>${d?`<span>${esc(fmtDay.format(parseD(d)))}</span>`:""}${tk>=.1?`<span class="tkm">${ico("here")}${fmtKm(tk)} ק״מ במסלול</span>`:""}</div>`;
     for(const s of list){
       if(prev&&prev.lat!=null&&s.lat!=null){ const km=hav([prev.lng,prev.lat],[s.lng,s.lat]); if(km>=.5) html+=`<div class="leg"><i></i>${fmtKm(km)} ק״מ</div>`; }
       const ph=(s.photos||[]).filter(a=>assetSrc(a)), show=ph.slice(0,3);
@@ -718,11 +758,13 @@ function renderDocs(p,t){
   p.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>docSheet(S.items.find(i=>i.id===b.dataset.edit)));
   p.querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.copy); toast("הועתק ✓"); }catch(e){ const r=document.createRange(); r.selectNodeContents(b.previousElementSibling); getSelection().removeAllRanges(); getSelection().addRange(r); toast("המספר מסומן – העתק ידנית"); } });
   p.querySelectorAll("[data-img]").forEach(a=>a.onclick=e=>{ e.preventDefault(); const d=S.items.find(i=>i.id===a.dataset.doc); const imgs=(d.files||[]).filter(f=>f.type?.startsWith("image/")&&assetSrc(f)); lightbox(imgs.map(f=>({...f,cap:f.name})), imgs.findIndex(f=>f.id===a.dataset.img)); });
+  p.querySelectorAll("[data-open]").forEach(a=>a.onclick=e=>{ e.preventDefault(); const d=S.items.find(i=>i.id===a.dataset.doc); const f=(d?.files||[]).find(x=>x.id===a.dataset.open); if(f) openNative(f); });
   p.querySelectorAll("[data-missing]").forEach(a=>a.onclick=e=>{ e.preventDefault(); toast("הקובץ לא נמצא במכשיר הזה"); });
   function fileChip(f,docId){
     const src=assetSrc(f);
     if(!src) return `<a class="file" href="#" data-missing><span class="pdf" style="background:var(--dim)">?</span><span>${esc(f.name||"קובץ")}</span></a>`;
     if(f.type?.startsWith("image/")) return `<a class="file" href="${esc(src)}" data-img="${esc(f.id)}" data-doc="${esc(docId)}"><img src="${esc(src)}" alt=""><span>${esc(f.name||"תמונה")}</span></a>`;
+    if(NATIVE) return `<a class="file" href="#" data-open="${esc(f.id)}" data-doc="${esc(docId)}"><span class="pdf">PDF</span><span>${esc(f.name||"קובץ")}</span></a>`;
     // Android can't show a PDF in a tab; handing it over as a download opens the phone's PDF viewer.
     return `<a class="file" href="${esc(src)}" ${isAndroid?`download="${esc(f.name||"מסמך.pdf")}"`:`target="_blank" rel="noopener"`}><span class="pdf">PDF</span><span>${esc(f.name||"קובץ")}</span></a>`;
   }
@@ -861,7 +903,157 @@ async function exportTrip(t){
   const trip={...t}; delete trip.id; trip.cover=await out(t.cover);
   z.file("trip.json", JSON.stringify({app:"travel-journal",version:1,savedAt:new Date().toISOString(),trip,items:xs},null,1));
   const blob=await z.generateAsync({type:"blob"});
+  if(NATIVE) return shareNative(blob,`travel-journal-${t.start||"trip"}-${todayStr()}.zip`,"ייצוא טיול");
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`travel-journal-${t.start||"trip"}-${todayStr()}.zip`; /* ASCII: some browsers drop non-Latin download names */ document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+
+/* ---------- Android app (Capacitor) bridge. In a browser NATIVE is false and none of this runs. ---------- */
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const APK_URL = "https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/travel-journal.apk";
+const nat = (plugin,method,opts={}) => window.Capacitor.nativePromise(plugin,method,opts);
+function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
+async function nativeFile(blob,name){
+  // Android's WebView can't open or download blob: URLs, so files go to the app cache and out through the OS.
+  const safe=String(name||"file").replace(/[^\w.\-]+/g,"_").replace(/^_+/,"")||"file";
+  const r=await nat("Filesystem","writeFile",{path:`out/${Date.now()}-${safe}`,data:await blobToB64(blob),directory:"CACHE",recursive:true});
+  return r.uri;
+}
+async function openNative(ref){
+  try{ const b=await Store.getBlob(ref.id); if(!b) return toast("הקובץ לא נמצא במכשיר הזה");
+    await nat("FileOpener","open",{filePath:await nativeFile(b.blob,ref.name||"doc.pdf"),contentType:b.type||ref.type||"application/pdf"}); }
+  catch(e){ console.error(e); toast("לא נמצאה בטלפון אפליקציה שפותחת את הקובץ"); }
+}
+async function shareNative(blob,name,title){
+  const uri=await nativeFile(blob,name);
+  try{ await nat("Share","share",{title,files:[uri],dialogTitle:title}); }catch(e){ if(!/cancel/i.test(e?.message||"")) throw e; }
+}
+if(NATIVE) document.addEventListener("click",e=>{
+  // Links to Google Maps etc. leave the app for the phone's own apps instead of replacing the journal.
+  const a=e.target.closest?.('a[target="_blank"]'); if(!a||!/^https?:/.test(a.href)) return;
+  e.preventDefault(); location.href=a.href;
+});
+
+/* ---------- Route tracking (Android app only) ----------
+   A foreground service (the "tracking" notification) keeps GPS running with the screen off; that is the
+   one thing a browser can't do. Fixes are buffered and written to one "track" item per day. */
+const Track = { tripId:null, watcher:null, buf:[], last:null, timer:null, retries:0, err:null };
+const dateOfTs = sec => ymd(new Date(sec*1000));
+function trackingFor(tripId){ return !!Track.tripId && Track.tripId===tripId; }
+function onFix(l){
+  if(l.accuracy!=null && l.accuracy>80) return;           // a poor fix would draw a zigzag
+  const p=[+l.longitude.toFixed(6), +l.latitude.toFixed(6), Math.round((l.time||Date.now())/1000)];
+  const prev=Track.last;
+  if(prev){
+    const m=hav(prev,p)*1000, dt=p[2]-prev[2];
+    if(dt<=0 || m<15) return;
+    if(dt<120 && m/dt>70) return;                          // >250 km/h within two minutes = a GPS jump
+  }
+  Track.last=p; Track.buf.push(p); Track.err=null;
+  if(Track.buf.length>=15) flushTrack(); else if(!Track.timer) Track.timer=setTimeout(flushTrack,60000);
+}
+async function flushTrack(){
+  clearTimeout(Track.timer); Track.timer=null;
+  const tripId=Track.tripId, buf=Track.buf.splice(0); if(!tripId||!buf.length) return;
+  try{
+    const byDay=new Map(); for(const p of buf){ const d=dateOfTs(p[2]); if(!byDay.has(d)) byDay.set(d,[]); byDay.get(d).push(p); }
+    const now=Date.now(), out=[];
+    for(const [date,pts] of byDay){
+      const id="trk-"+date, cur=await Store.getItem(tripId,id);
+      const it=cur&&!cur.deleted ? cur : {id,kind:"track",date,pts:[],createdAt:now};
+      delete it.tripId; it.pts=it.pts.concat(pts); it.updatedAt=now; out.push(it);
+    }
+    await Store.putItems(tripId,out);
+    const t=S.trips.get(tripId); if(t) await touchTrip(t);
+    if(S.itemsFor===tripId && !document.hidden) loadItems();
+  }catch(e){ console.error(e); Track.buf.unshift(...buf); }
+}
+function addWatcher(){
+  const id=window.Capacitor.nativeCallback("BackgroundGeolocation","addWatcher",{
+    backgroundTitle:"יומן מסעות רושם את המסלול",
+    backgroundMessage:"המעקב פעיל גם כשהמסך כבוי. עוצרים אותו מתוך הטיול.",
+    requestPermissions:true, stale:false, distanceFilter:20 },
+    (loc,err)=>{
+      if(Track.watcher!==id) return;
+      if(err){
+        // The service binds a moment after launch; until then the plugin answers "Service not running".
+        if(/not running/i.test(err.message||"") && Track.retries++<15){ Track.watcher=null; setTimeout(()=>{ if(Track.tripId&&!Track.watcher) addWatcher(); },1000); return; }
+        Track.err = err.code==="NOT_AUTHORIZED" ? "perm" : (err.message||"fail");
+        console.error("tracking",err); refreshTrackUI();
+        return;
+      }
+      if(loc) onFix(loc);
+    });
+  Track.watcher=id;
+}
+async function startTracking(tripId,{silent=false}={}){
+  if(!NATIVE) return;
+  if(Track.tripId && Track.tripId!==tripId) await stopTracking({silent:true});
+  Track.tripId=tripId; Track.retries=0; Track.err=null;
+  // Continue today's line from where it ended (an app restart shouldn't add a jump).
+  try{ const it=await Store.getItem(tripId,"trk-"+todayStr()); Track.last=it?.pts?.length?it.pts[it.pts.length-1]:null; }catch(e){ Track.last=null; }
+  await Store.putMeta("tracking",{tripId});
+  if(!Track.watcher) addWatcher();
+  refreshTrackUI(); if(!silent) toast("המעקב פועל ✓ אפשר לכבות את המסך");
+}
+async function stopTracking({silent=false}={}){
+  const id=Track.watcher; Track.watcher=null;
+  await flushTrack();
+  Track.tripId=null; Track.last=null; Track.err=null;
+  try{ if(id) await nat("BackgroundGeolocation","removeWatcher",{id}); }catch(e){ console.error(e); }
+  await Store.putMeta("tracking",null);
+  refreshTrackUI(); if(!silent) toast("המעקב נעצר");
+}
+async function resumeTracking(){
+  if(!NATIVE) return;
+  const m=await Store.getMeta("tracking").catch(()=>null); if(!m?.tripId) return;
+  const t=S.trips.get(m.tripId);
+  // A trip that ended more than two days ago stops tracking on its own.
+  if(!t || (t.end && dayDiff(t.end,todayStr())>2)){ await Store.putMeta("tracking",null); return; }
+  startTracking(m.tripId,{silent:true});
+}
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushTrack(); else if(Track.tripId && S.itemsFor===Track.tripId) loadItems(); });
+function trackChip(t){
+  const on=trackingFor(t.id), bad=on&&Track.err;
+  return `<button class="chip glass trk ${on?(bad?"bad":"on"):""}" id="ttrack" aria-label="מעקב מסלול">${on?`<i class="dot"></i>${bad?"המעקב תקוע":"מעקב פעיל"}`:`${ico("here")}מעקב`}</button>`;
+}
+function refreshTrackUI(){
+  const b=$("#ttrack"), t=currentTrip(); if(b&&t){ b.outerHTML=trackChip(t); $("#ttrack").onclick=()=>trackSheet(t); }
+  const sh=$("#trksheet"); if(sh&&t) trackSheet(t);
+}
+function trackSheet(t){
+  const tracks=tracksOf(S.itemsFor===t.id?S.items:[]), today=tracks.find(x=>x.date===todayStr());
+  const total=tracks.reduce((n,x)=>n+trackKm(x.pts),0);
+  const sum = tracks.length ? `<div class="isum"><span>היום: <b>${fmtKm(today?trackKm(today.pts):0)} ק״מ</b>${today?` · ${today.pts.length} נקודות`:""}</span><span>בכל הטיול: <b>${fmtKm(total)} ק״מ</b> ב-${tracks.length} ימים</span></div>` : "";
+  if(!NATIVE){
+    openSheet(`<div id="trksheet"></div><h2>מעקב מסלול</h2>
+      <p class="muted" style="margin:0">דפדפן לא יכול לקבל מיקום כשהמסך כבוי, ולכן המעקב ברקע עובד רק באפליקציית האנדרואיד של היומן. היא רושמת את המסלול כל הזמן, כמו Polarsteps, והמסלול נצבע בזהב על המפה.</p>
+      ${sum}
+      <ol class="steps">
+        <li>מייצאים מכאן את הטיול לקובץ, כי הנתונים בדפדפן לא עוברים לאפליקציה לבד.</li>
+        <li>מורידים את האפליקציה ופותחים את הקובץ. בפעם הראשונה אנדרואיד ישאל אם לאפשר התקנה מ-Chrome: מאשרים.</li>
+        <li>באפליקציה: "ייבוא טיול מקובץ" ובוחרים את קובץ ה-zip.</li>
+      </ol>
+      <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="kexp">${ico("up")}1. ייצוא הטיול</button>${isAndroid?`<a class="btn" href="${APK_URL}">${ico("down")}2. הורדת האפליקציה</a>`:""}</div></div>
+      ${isAndroid?"":`<small class="muted">את האפליקציה מורידים מהטלפון (אנדרואיד), מהקישור שבמסך הזה.</small>`}`, root=>{
+      const ex=root.querySelector("#kexp"); ex.onclick=async()=>{ ex.disabled=true; try{ await exportTrip(t); }catch(e){ toast("הייצוא נכשל. נסה שוב."); } ex.disabled=false; };
+    });
+    return;
+  }
+  const on=trackingFor(t.id), other=Track.tripId&&!on?S.trips.get(Track.tripId):null;
+  const err = on&&Track.err ? `<div class="isum"><span class="bad">${Track.err==="perm"?"אין הרשאת מיקום, או שה-GPS כבוי. אשר מיקום לאפליקציה (\"בזמן השימוש באפליקציה\" מספיק) והפעל את המעקב שוב.":"המעקב לא הצליח להתחיל: "+esc(Track.err)}</span></div>` : "";
+  openSheet(`<div id="trksheet"></div><h2>מעקב מסלול</h2>
+    <p class="muted" style="margin:0">כשהמעקב דולק, הטלפון רושם את המסלול גם כשהמסך כבוי, והוא נצבע בזהב על המפה. תופיע התראה קבועה: כך אנדרואיד יודע לא לעצור את האפליקציה.</p>
+    ${other?`<div class="isum"><span>המעקב פועל עכשיו בשביל "${esc(other.name)}". הפעלה כאן תעביר אותו לטיול הזה.</span></div>`:""}
+    ${err}${sum}
+    <ul class="steps">
+      <li>לא לסגור את האפליקציה בהחלקה מרשימת האפליקציות האחרונות. זה עוצר את המעקב. מסך כבוי או מעבר לאפליקציה אחרת זה בסדר.</li>
+      <li>בסמסונג, פעם אחת: הגדרות › אפליקציות › יומן מסעות › סוללה › <b>ללא הגבלה</b>.</li>
+    </ul>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap">${on?`<button class="btn danger" id="kstop">עצור מעקב</button>`:`<button class="btn" id="kstart">${ico("here")}הפעל מעקב</button>`}<button class="btn ghost" id="kset">הגדרות האפליקציה</button></div></div>`, root=>{
+    const st=root.querySelector("#kstart"); if(st) st.onclick=()=>{ closeSheet(); startTracking(t.id); };
+    const sp=root.querySelector("#kstop"); if(sp) sp.onclick=()=>{ closeSheet(); stopTracking(); };
+    root.querySelector("#kset").onclick=()=>nat("BackgroundGeolocation","openSettings").catch(()=>toast("לא הצלחתי לפתוח את ההגדרות"));
+  });
 }
 
 /* ---------- Sheets ---------- */
@@ -893,7 +1085,7 @@ function hereNow(){
 function geoErr(e){ return e?.code===1 ? "אין הרשאת מיקום. אשר גישה למיקום בהגדרות הדפדפן ונסה שוב." : e?.code==="nogeo" ? "המכשיר לא תומך במיקום." : e?.code===3 ? "לא התקבל מיקום בזמן. נסה שוב, רצוי בשטח פתוח." : "לא הצלחתי לקבל מיקום. בדוק שה-GPS דלוק."; }
 function mountLocation(root,init,state){
   sheetMap=new TripMap(root.querySelector("#pmap"),{onMove:c=>{ if(c){ state.lat=+c.lat.toFixed(6); state.lng=+c.lng.toFixed(6); root.querySelector("#pcoord").textContent=`${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`; if(!state.silent) root.querySelector("#pnone").checked=false; } }});
-  sheetMap.setData(stopsOf(S.items).filter(s=>s.lat!=null), plansOf(S.items).filter(s=>s.lat!=null), currentTrip());
+  sheetMap.setData(stopsOf(S.items).filter(s=>s.lat!=null), plansOf(S.items).filter(s=>s.lat!=null), currentTrip(), tracksOf(S.items));
   const ref = init.lat!=null ? {lng:init.lng,lat:init.lat} : (()=>{ const l=stopsOf(S.items).filter(s=>s.lat!=null).pop()||plansOf(S.items).find(s=>s.lat!=null); return l?{lng:l.lng,lat:l.lat}:null; })();
   state.silent=true; if(ref) sheetMap.centerOn(ref, init.lat!=null?3000:700, false); else sheetMap.fit([],{animate:false}); setTimeout(()=>{ state.silent=false; },300);
   state.place=ll=>{ state.silent=false; sheetMap.centerOn(ll,3000,true); root.querySelector("#pnone").checked=false; };
@@ -1030,7 +1222,7 @@ function lightbox(list,i){
   let sx=null; el.addEventListener("touchstart",e=>sx=e.touches[0].clientX,{passive:true}); el.addEventListener("touchend",e=>{ if(sx==null) return; const dx=e.changedTouches[0].clientX-sx; if(Math.abs(dx)>50) step(dx>0?1:-1); sx=null; });
 }
 
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+if (!NATIVE && "serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 boot();
 </script>
 </body>

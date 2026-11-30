@@ -1,0 +1,34 @@
+// Builds native/www from the web app at the repo root, for the Android build.
+// The libraries the page loads from CDNs are copied from node_modules (same versions)
+// into www/vendor and the page is pointed at them, so the installed app opens with no connection at all (there is no
+// service worker inside the Android app to cache them).
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..");
+const www = join(here, "www");
+
+const COPY = ["index.html", "manifest.json", "icon.svg", "icon-192.png", "icon-512.png", "geo"];
+// [CDN url used by index.html, file in node_modules]
+const LIBS = [
+  ["https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js", "d3/dist/d3.min.js"],
+  ["https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js", "topojson/dist/topojson.min.js"],
+  ["https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js", "exifr/dist/lite.umd.js"],
+  ["https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "jszip/dist/jszip.min.js"],
+];
+
+await rm(www, { recursive: true, force: true });
+await mkdir(join(www, "vendor"), { recursive: true });
+for (const f of COPY) await cp(join(root, f), join(www, f), { recursive: true });
+
+let html = await readFile(join(www, "index.html"), "utf8");
+for (const [url, mod] of LIBS) {
+  const name = mod.split("/")[0] + ".js";
+  await cp(join(here, "node_modules", mod), join(www, "vendor", name));
+  if (!html.includes(url)) throw new Error(`index.html no longer references ${url}`);
+  html = html.split(url).join(`vendor/${name}`);
+}
+await writeFile(join(www, "index.html"), html);
+console.log("www ready:", COPY.join(", "), "+ vendor/");

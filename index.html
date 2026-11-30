@@ -556,7 +556,7 @@ async function boot(){
   await loadTrips();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking(); setTimeout(scanGallery,1500);
+  resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE) setTimeout(showDwellAsk,2500);
 }
 function currentTrip(){ const v=S.view; return v.name==="trip" ? S.trips.get(v.id) : null; }
 function route(){
@@ -953,6 +953,10 @@ function onFix(l){
     if(dt<=0 || m<15) return;
     if(dt<120 && m/dt>70) return;                          // >250 km/h within two minutes = a GPS jump
   }
+  // Moved away from where we stood: if we stayed there long enough, ask about it first.
+  // Track.anchor = where the current stay began; leaving its radius ends the stay (and may ask about it).
+  if(!Track.anchor){ Track.anchor=p; Track.moveAt=p[2]; }
+  else if(hav(Track.anchor,p)>DWELL_KM){ checkDwell(p[2]); Track.anchor=p; Track.moveAt=p[2]; }
   Track.last=p; Track.buf.push(p); Track.err=null;
   if(Track.buf.length>=15) flushTrack(); else if(!Track.timer) Track.timer=setTimeout(flushTrack,60000);
 }
@@ -996,6 +1000,7 @@ async function startTracking(tripId,{silent=false}={}){
   Track.tripId=tripId; Track.retries=0; Track.err=null;
   // Continue today's line from where it ended (an app restart shouldn't add a jump).
   try{ const it=await Store.getItem(tripId,"trk-"+todayStr()); Track.last=it?.pts?.length?it.pts[it.pts.length-1]:null; }catch(e){ Track.last=null; }
+  Track.moveAt=0; Track.anchor=null; Track.asked=(await Store.getMeta("dwellAsked").catch(()=>null))||[];
   await Store.putMeta("tracking",{tripId});
   // Ask for notifications first: the service posts its notification (and status-bar icon) once, when it starts.
   try{ Track.notif=(await nat("Notify",silent?"status":"ensure")).granted!==false; }catch(e){ Track.notif=true; }
@@ -1141,6 +1146,57 @@ async function scanGallery(){
 if(NATIVE){
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(scanGallery,800); });
   setInterval(scanGallery,3*60*1000);
+}
+
+/* ---------- "Are you here?" — while tracking, a stay of 10+ minutes in one spot asks to add a moment ----------
+   With the screen off the question arrives as a notification; tapping it opens the app on the same question. */
+const DWELL_MIN=10, DWELL_KM=.12;
+const atName = t => /^[\u0590-\u05FF]/.test(t) ? "ב"+t : "ב-"+t;   // "במכרה המלח" but "ב-Kraków"
+Track.moveAt=0; Track.asked=[];       // asked: [[lng,lat,unixSec],…] spots already asked about today
+function dwellPlace(items,pos){
+  const near=plansOf(items).filter(p=>p.lat!=null).map(p=>[p,hav([p.lng,p.lat],[pos.lng,pos.lat])]).filter(x=>x[1]<=.3).sort((a,b)=>a[1]-b[1])[0]?.[0];
+  const city=nearestPlace(pos.lat,pos.lng,40);
+  return {plan:near||null, title:near?.title||city?.[0]||"", place:near?.place||city?.[0]||""};
+}
+async function checkDwell(nowSec){
+  const tripId=Track.tripId, at=Track.anchor; if(!tripId||!at||!Track.moveAt) return;
+  const mins=(nowSec-Track.moveAt)/60; if(mins<DWELL_MIN) return;
+  const h=new Date(nowSec*1000).getHours(); if(h>=23||h<6) return;                       // not at night
+  const pos={lng:at[0],lat:at[1]}, today=dateOfTs(nowSec);
+  Track.asked=Track.asked.filter(a=>dateOfTs(a[2])===today);
+  if(Track.asked.some(a=>hav(a,at)<.3)) return;                                            // already asked here
+  Track.asked.push([at[0],at[1],nowSec]); Store.putMeta("dwellAsked",Track.asked).catch(()=>{});
+  const items=S.itemsFor===tripId?S.items:(await Store.items(tripId)).filter(i=>!i.deleted);
+  if(items.some(i=>i.kind==="stop"&&i.date===today&&i.lat!=null&&hav([i.lng,i.lat],at)<.25)) return;   // already in the journal
+  const pl=dwellPlace(items,pos);
+  if(pl.plan?.type==="stay") return;                                                        // the hotel isn't a moment
+  const ask={tripId,lat:+pos.lat.toFixed(6),lng:+pos.lng.toFixed(6),title:pl.title,place:pl.place,planId:pl.plan?.id||null,
+    date:dateOfTs(Track.moveAt),time:hhmm(new Date(Track.moveAt*1000)),at:Math.round(Date.now()/1000)};
+  await Store.putMeta("dwellAsk",ask);
+  if(document.hidden){
+    nat("Notify","show",{id:4201,title:pl.title?`נראה שאתה ${atName(pl.title)}`:"נראה שעצרת כאן",text:"להוסיף רגע ליומן? תמונה, כמה מילים – והמיקום כבר שמור."}).catch(()=>{});
+  } else showDwellAsk();
+}
+async function showDwellAsk(){
+  const ask=await Store.getMeta("dwellAsk").catch(()=>null); if(!ask) return;
+  if(Date.now()/1000-ask.at>4*3600){ await Store.putMeta("dwellAsk",null); return; }       // stale
+  if($("#scrim")) return;                                                                   // don't cover something open
+  if(S.view.name!=="trip"||S.view.id!==ask.tripId){ go("trip",ask.tripId); await new Promise(r=>setTimeout(r,400)); }
+  nat("Notify","clear",{id:4201}).catch(()=>{});
+  const plan=ask.planId?S.items.find(i=>i.id===ask.planId):null, img=assetSrc(plan?.photo);
+  openSheet(`<h2>${ask.title?`נראה שאתה ${esc(atName(ask.title))}`:"נראה שעצרת כאן"}</h2>
+    ${img?`<img src="${esc(img)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px">`:""}
+    <p class="muted" style="margin:0">אתה כאן מ-${esc(ask.time)}${ask.place&&ask.place!==ask.title?` · ${esc(ask.place)}`:""}. להוסיף רגע ליומן? אפשר תמונה, חוויה או שניהם, והמיקום כבר שמור.</p>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="dyes">${ico("cam")}כן, הוסף רגע</button><button class="btn ghost" id="dno">לא עכשיו</button></div></div>`, root=>{
+    root.querySelector("#dno").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet(); };
+    root.querySelector("#dyes").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet();
+      S.tab="journal"; renderTripBody();
+      stopSheet(null,{title:ask.title,place:ask.place,lat:ask.lat,lng:ask.lng,date:ask.date,time:ask.time,...(ask.planId?{fromPlan:ask.planId}:{})}); };
+  });
+}
+if(NATIVE){
+  setInterval(()=>{ if(Track.tripId) checkDwell(Math.round(Date.now()/1000)); },60000);
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(showDwellAsk,600); });
 }
 
 /* ---------- Sheets ---------- */

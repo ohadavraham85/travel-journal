@@ -2,9 +2,9 @@
   "appId": "io.github.ohadavraham85.traveljournal",
   "appName": "יומן מסעות",
   "webDir": "www",
-  "backgroundColor": "#0B1226",
+  "backgroundColor": "#FFFFFF",
   "android": {
     "useLegacyBridge": true,
-    "backgroundColor": "#0B1226"
+    "backgroundColor": "#FFFFFF"
   }
 }

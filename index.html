@@ -556,7 +556,7 @@ async function boot(){
   await loadTrips();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE) setTimeout(showDwellAsk,2500);
+  resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); }
 }
 function currentTrip(){ const v=S.view; return v.name==="trip" ? S.trips.get(v.id) : null; }
 function route(){
@@ -606,9 +606,10 @@ function homeHTML(){
   const past=all.filter(t=>t.end&&t.end<today).sort((a,b)=>(b.start||"").localeCompare(a.start||""));
   const top=`<div class="wrap"><div class="topbar"><div class="logo">${logoSvg()}<span>יומן מסעות</span></div></div>`;
   if(!S.ready) return top+`<div class="loading">אוסף את הטיולים…</div></div>`;
+  const apkBanner = S.apkUpdate ? `<a class="isum" href="${APK_URL}" style="margin-top:12px;text-decoration:none;color:var(--ink)"><b>${ico("down")} יש גרסה חדשה של האפליקציה</b><span class="muted">העדכון הזה צריך התקנה (פעם אחת). לחץ כדי להוריד, ואז "עדכן". הנתונים נשמרים.</span></a>` : "";
   const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button></div>`;
   const feat=upcoming[0];
-  let html=top+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
+  let html=top+apkBanner+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
   if(feat){
     const inDays = feat.start ? dayDiff(today,feat.start) : null;
@@ -1197,6 +1198,46 @@ async function showDwellAsk(){
 if(NATIVE){
   setInterval(()=>{ if(Track.tripId) checkDwell(Math.round(Date.now()/1000)); },60000);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(showDwellAsk,600); });
+}
+
+/* ---------- Live updates (Android app) ----------
+   Each build also publishes www.zip + version.json. On launch the app checks for a newer web bundle and, when the
+   installed APK has the native parts it needs (minApk), unpacks it into app storage and switches to it: no
+   reinstall, same storage (journal data, permissions) as before. A new APK resets to its own bundled copy. */
+const WEB_BUILD = window.WEB_BUILD || 0;
+const RELEASE = "https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/";
+async function httpGet(file,type){
+  const r=await nat("CapacitorHttp","request",{url:RELEASE+file,method:"GET",responseType:type,headers:{"Cache-Control":"no-cache"},connectTimeout:15000,readTimeout:60000});
+  if(r.status!==200) throw new Error(`${file}: HTTP ${r.status}`); return r.data;
+}
+async function checkLiveUpdate(){
+  if(!NATIVE||!navigator.onLine) return;
+  try{
+    const info=await nat("Notify","info"), apk=info.build||0;
+    let v=await httpGet("version.json","text"); if(typeof v==="string") v=JSON.parse(v);
+    if(!(v.web>WEB_BUILD)) return;
+    if(v.minApk>apk){ S.apkUpdate=v.web; if(S.view.name==="home") render(); return; }   // needs a new APK: offer it on the home screen
+    if($("#scrim")) return;                                                               // not in the middle of something; next launch
+    toast("מוריד עדכון…",4000);
+    const JSZip=await loadJSZip(), zip=await JSZip.loadAsync(await httpGet("www.zip","blob"),{base64:true});
+    const dir=`web/${v.web}`;
+    for(const e of Object.values(zip.files)){ if(e.dir) continue;
+      await nat("Filesystem","writeFile",{path:`${dir}/${e.name}`,data:await e.async("base64"),directory:"DATA",recursive:true}); }
+    const {uri}=await nat("Filesystem","getUri",{path:dir,directory:"DATA"});
+    await Store.putMeta("updatedTo",v.web);
+    if(Track.tripId){ const id=Track.watcher; Track.watcher=null; await flushTrack(); if(id) await nat("BackgroundGeolocation","removeWatcher",{id}).catch(()=>{}); }  // the new page re-adds it
+    await nat("WebView","setServerBasePath",{path:decodeURIComponent(uri.replace(/^file:\/\//,""))});
+    await nat("WebView","persistServerBasePath");
+  }catch(e){ console.error("live update",e); }
+}
+async function afterLiveUpdate(){
+  if(!NATIVE) return;
+  const to=await Store.getMeta("updatedTo").catch(()=>null); if(!to) return;
+  await Store.putMeta("updatedTo",null);
+  if(to===WEB_BUILD){ toast(`האפליקציה עודכנה לגרסה 1.${WEB_BUILD} ✓`); 
+    // Remove older unpacked bundles.
+    try{ const r=await nat("Filesystem","readdir",{path:"web",directory:"DATA"}); for(const f of r.files||[]){ const n=f.name||f; if(String(n)!==String(WEB_BUILD)) await nat("Filesystem","rmdir",{path:`web/${n}`,directory:"DATA",recursive:true}).catch(()=>{}); } }catch(e){}
+  }
 }
 
 /* ---------- Sheets ---------- */

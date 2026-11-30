@@ -58,6 +58,20 @@ public class NotifyPlugin extends Plugin {
         answer(call);
     }
 
+    /** The installed APK's build number (versionCode = the CI run number), for live web updates. */
+    @PluginMethod
+    public void info(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            android.content.pm.PackageInfo pi = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            r.put("build", Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode);
+            r.put("name", pi.versionName);
+        } catch (Exception e) {
+            r.put("build", 0);
+        }
+        call.resolve(r);
+    }
+
     private static final String CHANNEL = "moments";
 
     @PluginMethod

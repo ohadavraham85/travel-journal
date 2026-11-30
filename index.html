@@ -745,7 +745,9 @@ async function boot(){
   await loadTrips();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); }
+  resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000);
+    // Opened empty (new install) but a backup exists on the phone: offer to bring everything back.
+    if(!S.trips.size) nat("Filesystem","stat",{path:BACKUP_FILE,directory:"DOCUMENTS"}).then(()=>{ if(!S.trips.size&&!$("#scrim")) restoreSheet(); }).catch(()=>{}); }
 }
 function currentTrip(){ const v=S.view; return v.name==="trip" ? S.trips.get(v.id) : null; }
 function route(){
@@ -785,6 +787,8 @@ function render(){
   app.querySelectorAll("[data-trip]").forEach(b=>b.onclick=()=>go("trip",b.dataset.trip));
   app.querySelectorAll("[data-new]").forEach(b=>b.onclick=()=>tripSheet(null));
   app.querySelectorAll("[data-import]").forEach(b=>b.onclick=importSheet);
+  app.querySelectorAll("[data-restore]").forEach(b=>b.onclick=restoreSheet);
+  app.querySelectorAll("[data-settings]").forEach(b=>b.onclick=settingsSheet);
 }
 function coverHTML(t){ return t.cover&&assetSrc(t.cover) ? `<img src="${esc(assetSrc(t.cover))}" alt="" loading="lazy">` : coverArt(t); }
 function shareChip(t){ return !S.isOwner ? "" : t.shared ? `<span class="chip glass ok">${ico("users")}משותף</span>` : `<span class="chip glass lock">${ico("lock")}פרטי</span>`; }
@@ -796,7 +800,7 @@ function homeHTML(){
   const top=`<div class="wrap"><div class="topbar"><div class="logo">${logoSvg()}<span>יומן מסעות</span></div>${CHANNEL==="preview"?`<span class="chip" style="background:var(--olive);color:#fff;border-color:transparent">גרסת בדיקה</span>`:""}</div>`;
   if(!S.ready) return top+`<div class="loading">אוסף את הטיולים…</div></div>`;
   const apkBanner = S.apkUpdate ? `<a class="isum" href="${APK_URL}" style="margin-top:12px;text-decoration:none;color:var(--ink)"><b>${ico("down")} יש גרסה חדשה של האפליקציה</b><span class="muted">העדכון הזה צריך התקנה (פעם אחת). לחץ כדי להוריד, ואז "עדכן". הנתונים נשמרים.</span></a>` : "";
-  const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button></div>`;
+  const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button><button class="lnk" data-settings>${ico("gear")}הגדרות</button>`:""}</div>`;
   const feat=upcoming[0];
   let html=top+apkBanner+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
@@ -1032,16 +1036,16 @@ const extOf = n => (n.match(/\.([a-z0-9]+)$/i)?.[1]||"").toLowerCase();
 const baseName = n => String(n).split(/[\\/]/).pop().toLowerCase();
 const isZip = f => /\.zip$/i.test(f.name) || /zip/.test(f.type);
 async function readBundle(files){
-  let snap=null; const media=new Map();
-  const take=async(name,blob)=>{ if(extOf(name)==="json"){ let j; try{ j=JSON.parse(await blob.text()); }catch(e){ return; } if(j?.app==="travel-journal"&&j.trip) snap=j; } else media.set(baseName(name), new File([blob],baseName(name),{type:blob.type||MIME[extOf(name)]||""})); };
+  const snaps=[], media=new Map();
+  const take=async(name,blob)=>{ if(extOf(name)==="json"){ let j; try{ j=JSON.parse(await blob.text()); }catch(e){ return; } if(j?.app==="travel-journal"&&j.trip) snaps.push(j); } else media.set(baseName(name), new File([blob],baseName(name),{type:blob.type||MIME[extOf(name)]||""})); };
   for(const f of files){
     if(isZip(f)){ const JSZip=await loadJSZip(); const z=await JSZip.loadAsync(f); for(const e of Object.values(z.files)) if(!e.dir&&!/(^|\/)(__MACOSX|\.)/.test(e.name)) await take(e.name, await e.async("blob")); }
     else await take(f.name,f);
   }
-  return {snap,media};
+  return {snaps,snap:snaps[0]||null,media};
 }
-async function importTrip({snap,media},onStep=()=>{}){
-  const missing=[], tripId=uid(), now=Date.now();
+async function importTrip({snap,media},onStep=()=>{},{keepId=false}={}){
+  const missing=[], tripId=(keepId&&snap.tripId)||uid(), now=Date.now();
   const fix=async ref=>{
     if(!ref) return null;
     const key=ref.file?baseName(ref.file):null; const f=key&&media.get(key);
@@ -1061,7 +1065,7 @@ async function importTrip({snap,media},onStep=()=>{}){
   }
   const trip={...snap.trip}; delete trip.space; delete trip.drive;
   trip.cover=await fix(trip.cover);
-  Object.assign(trip,{id:tripId,shared:false,createdAt:trip.createdAt||now,updatedAt:now});
+  Object.assign(trip,{id:tripId,shared:false,createdAt:trip.createdAt||now,updatedAt:now}); delete trip.deleted;
   await Store.putItems(tripId,items); await saveTrip(trip);
   return {id:tripId,missing,count:items.filter(i=>!i.deleted).length};
 }
@@ -1077,6 +1081,9 @@ function importSheet(){
     root.querySelector("#ifiles").onchange=async e=>{ const files=[...e.target.files]; e.target.value=""; if(!files.length) return;
       go_.disabled=true; sum.innerHTML=`<div class="isum">קורא את הקבצים…</div>`;
       try{ bundle=await readBundle(files); }catch(err){ bundle=null; sum.innerHTML=`<div class="isum"><span class="bad">${err?.message==="jszip"?"כדי לפתוח zip צריך חיבור לאינטרנט בפעם הראשונה. אפשר גם לבחור את הקבצים עצמם.":"לא הצלחתי לקרוא את הקבצים."}</span></div>`; return; }
+      if(bundle.snaps.length>1){ const fresh=bundle.snaps.filter(x=>!(x.tripId&&S.trips.has(x.tripId)));
+        sum.innerHTML=`<div class="isum"><b>גיבוי עם ${bundle.snaps.length} טיולים</b><span>${bundle.snaps.map(x=>esc(x.trip.name||"טיול")).join(" · ")}</span>${fresh.length<bundle.snaps.length?`<span class="muted">${bundle.snaps.length-fresh.length} מהם כבר נמצאים בטלפון ויישארו כמו שהם.</span>`:""}</div>`;
+        go_.disabled=!fresh.length; return; }
       const s=bundle.snap; if(!s){ sum.innerHTML=`<div class="isum"><span class="bad">לא נמצא קובץ טיול. צריך לבחור גם את קובץ ה-json של הטיול.</span></div>`; return; }
       const refs=(s.items||[]).flatMap(i=>[...(i.files||[]),...(i.photos||[]),...(i.photo?[i.photo]:[])]).concat(s.trip.cover?[s.trip.cover]:[]).filter(r=>r?.file);
       const miss=refs.filter(r=>!bundle.media.has(baseName(r.file))).length;
@@ -1084,13 +1091,15 @@ function importSheet(){
       sum.innerHTML=`<div class="isum"><b>${esc(s.trip.name||"טיול")}</b><span>${k("day")} ימים · ${k("plan")} מקומות · ${k("stop")} עצירות · ${k("doc")} מסמכים · ${k("check")} פריטי רשימה</span><span>${refs.length-miss}/${refs.length} קבצים נמצאו</span>${miss?`<span class="bad">${miss} קבצים חסרים – אפשר לייבא בלעדיהם או לבחור שוב יחד איתם.</span>`:""}</div>`;
       go_.disabled=false; };
     go_.onclick=async()=>{ if(!bundle?.snap) return; go_.disabled=true;
+      if(bundle.snaps.length>1){ try{ const n=await restoreSnaps(bundle,m=>{ go_.textContent=m.slice(0,28)+"…"; }); closeSheet(); toast(`שוחזרו ${n} טיולים ✓`); go("home"); }catch(err){ writeError(err); go_.disabled=false; go_.textContent="ייבא"; } return; }
       try{ const r=await importTrip(bundle,m=>{ go_.textContent=m.slice(0,28)+"…"; }); closeSheet(); toast(r.missing.length?`יובא ✓ (${r.missing.length} קבצים חסרים)`:"הטיול יובא ✓"); go("trip",r.id); }
       catch(err){ writeError(err); go_.disabled=false; go_.textContent="ייבא"; } };
   });
 }
-async function exportTrip(t){
-  const JSZip=await loadJSZip(); const z=new JSZip(); const items=(await Store.items(t.id)).filter(i=>!i.deleted);
-  const out=async ref=>{ if(!ref?.id) return ref; const b=await Store.getBlob(ref.id); if(!b) return null; const ext=Object.keys(MIME).find(k=>MIME[k]===b.type)||extOf(ref.name||"")||"bin"; const path=`files/${ref.id}.${ext}`; z.file(path,b.blob); const r={...ref,file:path}; delete r.id; return r; };
+// Adds one trip to a zip under prefix ("" for a single-trip export, "trips/<id>/" in a full backup).
+async function addTripToZip(z,t,prefix=""){
+  const items=(await Store.items(t.id)).filter(i=>!i.deleted);
+  const out=async ref=>{ if(!ref?.id) return ref; const b=await Store.getBlob(ref.id); if(!b) return null; const ext=Object.keys(MIME).find(k=>MIME[k]===b.type)||extOf(ref.name||"")||"bin"; const path=`files/${ref.id}.${ext}`; z.file(prefix+path,b.blob); const r={...ref,file:path}; delete r.id; return r; };
   const xs=[];
   for(const it of items){ const x={...it}; delete x.tripId;
     if(x.files) x.files=(await Promise.all(x.files.map(out))).filter(Boolean);
@@ -1098,16 +1107,98 @@ async function exportTrip(t){
     if(x.photo) x.photo=await out(x.photo);
     xs.push(x); }
   const trip={...t}; delete trip.id; trip.cover=await out(t.cover);
-  z.file("trip.json", JSON.stringify({app:"travel-journal",version:1,savedAt:new Date().toISOString(),trip,items:xs},null,1));
+  z.file(prefix+"trip.json", JSON.stringify({app:"travel-journal",version:1,savedAt:new Date().toISOString(),tripId:t.id,trip,items:xs},null,1));
+}
+async function exportTrip(t){
+  const JSZip=await loadJSZip(); const z=new JSZip(); await addTripToZip(z,t);
   const blob=await z.generateAsync({type:"blob"});
   if(NATIVE) return shareNative(blob,`travel-journal-${t.start||"trip"}-${todayStr()}.zip`,"ייצוא טיול");
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`travel-journal-${t.start||"trip"}-${todayStr()}.zip`; /* ASCII: some browsers drop non-Latin download names */ document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 
+/* ---------- Automatic backup (Android app) ----------
+   Once a day (and on demand) every trip, with its photos and documents, goes into one zip in the phone's
+   Documents/TravelJournal folder. It stays there even if the app is uninstalled, and "שחזור מגיבוי" brings it back. */
+const BACKUP_DIR="TravelJournal", BACKUP_FILE="TravelJournal/travel-journal-backup.zip";
+async function backupAll({quiet=true}={}){
+  if(!NATIVE||S.backingUp) return false;
+  const trips=[...S.trips.values()]; if(!trips.length) return false;
+  S.backingUp=true;
+  try{
+    const JSZip=await loadJSZip(), z=new JSZip();
+    for(const t of trips) await addTripToZip(z,t,`trips/${t.id}/`);
+    z.file("backup.json",JSON.stringify({app:"travel-journal",backup:1,savedAt:new Date().toISOString(),trips:trips.length}));
+    const data=await z.generateAsync({type:"uint8array"});
+    // Written in pieces: a whole backup as one base64 string could be too big for the bridge.
+    const tmp=`${BACKUP_DIR}/.backup-writing.zip`, CH=3*1024*1024;
+    for(let o=0;o<data.length;o+=CH){
+      const part=data.subarray(o,o+CH); let bin=""; for(let k=0;k<part.length;k+=0x8000) bin+=String.fromCharCode.apply(null,part.subarray(k,k+0x8000));
+      await nat("Filesystem",o?"appendFile":"writeFile",{path:tmp,data:btoa(bin),directory:"DOCUMENTS",recursive:true});
+    }
+    await nat("Filesystem","deleteFile",{path:BACKUP_FILE,directory:"DOCUMENTS"}).catch(()=>{});
+    await nat("Filesystem","rename",{from:tmp,to:BACKUP_FILE,directory:"DOCUMENTS",toDirectory:"DOCUMENTS"});
+    await Store.putMeta("lastBackup",{at:Date.now(),trips:trips.length,bytes:data.length});
+    if(!quiet) toast("הגיבוי נשמר ✓");
+    return true;
+  }catch(e){ console.error("backup",e); if(!quiet) toast("הגיבוי נכשל. נסה שוב."); return false; }
+  finally{ S.backingUp=false; }
+}
+async function autoBackup(){
+  if(!NATIVE) return;
+  const last=await Store.getMeta("lastBackup").catch(()=>null), lastChange=Math.max(0,...[...S.trips.values()].map(t=>t.updatedAt||0));
+  if(!last || (Date.now()-last.at>20*3600e3 && lastChange>last.at)) backupAll();
+}
+async function restoreSnaps(bundle,onStep){
+  let n=0;
+  for(const snap of bundle.snaps){ if(snap.tripId&&S.trips.has(snap.tripId)) continue; await importTrip({snap,media:bundle.media},onStep,{keepId:true}); n++; }
+  await loadTrips(); return n;
+}
+// Reads the backup straight from Documents/TravelJournal (no file picker needed when it's this app's own file).
+async function restoreFromBackupFile(onStep=()=>{}){
+  const r=await nat("Filesystem","readFile",{path:BACKUP_FILE,directory:"DOCUMENTS"});
+  const blob=await (await fetch("data:application/zip;base64,"+r.data)).blob();
+  const bundle=await readBundle([new File([blob],"backup.zip",{type:"application/zip"})]);
+  if(!bundle.snaps.length) throw new Error("empty");
+  return restoreSnaps(bundle,onStep);
+}
+function restoreSheet(){
+  openSheet(`<h2>שחזור מגיבוי</h2>
+    <p class="muted" style="margin:0">האפליקציה שומרת כל יום גיבוי של כל הטיולים, עם התמונות והמסמכים, בתיקייה <b>Documents/TravelJournal</b> בטלפון. השחזור מחזיר את הטיולים שחסרים כאן. טיולים שכבר קיימים נשארים כמו שהם.</p>
+    <div id="rsum"></div>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="rgo">${ico("down")}שחזר מהגיבוי האחרון</button><button class="btn ghost" id="rpick">בחר קובץ גיבוי</button></div></div>`, root=>{
+    const b=root.querySelector("#rgo"), sum=root.querySelector("#rsum");
+    b.onclick=async()=>{ b.disabled=true; b.textContent="משחזר…";
+      try{ const n=await restoreFromBackupFile(m=>{ b.textContent=m.slice(0,26)+"…"; }); closeSheet(); toast(n?`שוחזרו ${n} טיולים ✓`:"כל הטיולים מהגיבוי כבר נמצאים כאן"); go("home"); render(); }
+      catch(e){ console.error(e); sum.innerHTML=`<div class="isum"><span class="bad">לא מצאתי גיבוי שהאפליקציה יכולה לקרוא. לחץ "בחר קובץ גיבוי" ובחר את travel-journal-backup.zip מתיקיית Documents/TravelJournal.</span></div>`; b.disabled=false; b.innerHTML=`${ico("down")}שחזר מהגיבוי האחרון`; } };
+    root.querySelector("#rpick").onclick=()=>{ closeSheet(); importSheet(); };
+  });
+}
+
+/* ---------- Settings (home screen) ---------- */
+function settingsSheet(){
+  Promise.all([Store.getMeta("lastBackup").catch(()=>null)]).then(([last])=>{
+    const when=last?new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(last.at)):null;
+    openSheet(`<h2>הגדרות</h2>
+      <div class="f"><span>גיבוי</span><div class="isum"><span>${when?`גיבוי אחרון: <b>${esc(when)}</b> · ${last.trips} טיולים · ${fmtKm((last.bytes||0)/1048576)} MB`:"עוד לא נשמר גיבוי"}</span><span class="muted">נשמר לבד פעם ביום בתיקייה Documents/TravelJournal, ונשאר גם אם מוחקים את האפליקציה.</span>
+        <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
+      <div class="f"><span>עדכונים</span><label class="switch"><input type="checkbox" id="sprev" ${CHANNEL==="preview"?"checked":""}> <span><b>גרסאות בדיקה</b><br><span class="muted">שינויים חדשים מגיעים אליך לפני שהם משוחררים, באותה אפליקציה ועם אותם טיולים. אפשר לכבות מתי שרוצים.</span></span></label>
+        <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
+      <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
+      root.querySelector("#sclose").onclick=closeSheet;
+      const bk=root.querySelector("#sbak"); bk.onclick=async()=>{ bk.disabled=true; bk.textContent="מגבה…"; await backupAll({quiet:false}); closeSheet(); };
+      root.querySelector("#sres").onclick=()=>{ closeSheet(); restoreSheet(); };
+      root.querySelector("#sprev").onchange=e=>{ setChannel(e.target.checked?"preview":"latest"); closeSheet(); toast(e.target.checked?"גרסאות בדיקה פועלות. בודק עדכון…":"חוזר לגרסה המשוחררת. בודק עדכון…",3000); checkLiveUpdate(); };
+    });
+  });
+}
+
+
 /* ---------- Android app (Capacitor) bridge. In a browser NATIVE is false and none of this runs. ---------- */
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
-// "latest" = the released app; "preview" = the test app (installed beside it) that gets every change first.
-const CHANNEL = window.CHANNEL || "latest";
+// Update channel: "latest" = released versions; "preview" = every change first (the settings switch), same app and data.
+const CHANNEL = (()=>{ try{ return localStorage.getItem("tj-channel") || window.CHANNEL || "latest"; }catch(e){ return window.CHANNEL || "latest"; } })();
+const BUNDLE_CHANNEL = window.CHANNEL || "latest";          // the channel the running code was built for
+function setChannel(c){ try{ localStorage.setItem("tj-channel",c); }catch(e){} }
 const APK_URL = `https://github.com/ohadavraham85/travel-journal/releases/download/android-${CHANNEL}/travel-journal.apk`;
 const nat = (plugin,method,opts={}) => window.Capacitor.nativePromise(plugin,method,opts);
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
@@ -1391,9 +1482,9 @@ if(NATIVE){
    installed APK has the native parts it needs (minApk), unpacks it into app storage and switches to it: no
    reinstall, same storage (journal data, permissions) as before. A new APK resets to its own bundled copy. */
 const WEB_BUILD = window.WEB_BUILD || 0;
-const RELEASE = `https://github.com/ohadavraham85/travel-journal/releases/download/android-${CHANNEL}/`;
+const releaseUrl = () => { let c=CHANNEL; try{ c=localStorage.getItem("tj-channel")||c; }catch(e){} return `https://github.com/ohadavraham85/travel-journal/releases/download/android-${c}/`; };
 async function httpGet(file,type){
-  const r=await nat("CapacitorHttp","request",{url:RELEASE+file,method:"GET",responseType:type,headers:{"Cache-Control":"no-cache"},connectTimeout:15000,readTimeout:60000});
+  const r=await nat("CapacitorHttp","request",{url:releaseUrl()+file,method:"GET",responseType:type,headers:{"Cache-Control":"no-cache"},connectTimeout:15000,readTimeout:60000});
   if(r.status!==200) throw new Error(`${file}: HTTP ${r.status}`); return r.data;
 }
 async function checkLiveUpdate(){
@@ -1401,7 +1492,9 @@ async function checkLiveUpdate(){
   try{
     const info=await nat("Notify","info"), apk=info.build||0;
     let v=await httpGet("version.json","text"); if(typeof v==="string") v=JSON.parse(v);
-    if(!(v.web>WEB_BUILD)) return;
+    let chosen=CHANNEL; try{ chosen=localStorage.getItem("tj-channel")||chosen; }catch(e){}
+    if(!(v.web>WEB_BUILD) && chosen===BUNDLE_CHANNEL) return;     // switching channel may also mean going back to an older build
+    if(v.web===WEB_BUILD) return;
     if(v.minApk>apk){ S.apkUpdate=v.web; if(S.view.name==="home") render(); return; }   // needs a new APK: offer it on the home screen
     if($("#scrim")) return;                                                               // not in the middle of something; next launch
     toast("מוריד עדכון…",4000);

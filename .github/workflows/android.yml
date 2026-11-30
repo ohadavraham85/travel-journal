@@ -1,5 +1,5 @@
 # Builds the Android app (the same index.html, wrapped with Capacitor, plus native route tracking) on two channels:
-# - preview: every push to a work branch → the test app "יומן מסעות · בדיקה", installed beside the real one:
+# - preview: every push to a work branch → for phones with "גרסאות בדיקה" on in the app's settings (same app, same data):
 #   https://github.com/ohadavraham85/travel-journal/releases/download/android-preview/travel-journal.apk
 # - latest: main, or a commit marked [release] → the real app (and its automatic updates):
 #   https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/travel-journal.apk
@@ -53,7 +53,7 @@ jobs:
           npx cap add android
           npx capacitor-assets generate --android --iconBackgroundColor '#D9661C' --iconBackgroundColorDark '#D9661C' --splashBackgroundColor '#FAF8F2' --splashBackgroundColorDark '#FAF8F2'
           cp -r overlay/. android/
-          node patch-android.mjs ${{ github.run_number }} "$CHANNEL"
+          node patch-android.mjs ${{ github.run_number }}
           npx cap sync android
 
       - name: Build

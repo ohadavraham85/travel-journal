@@ -1071,6 +1071,17 @@ function bindCommon(p){
   p.querySelectorAll("[data-more]").forEach(b=>b.onclick=()=>{ const el=b.previousElementSibling; const o=el.classList.toggle("open"); b.textContent=o?"פחות":"עוד"; });
   p.querySelectorAll("[data-onmap]").forEach(b=>b.onclick=()=>{ const it=S.items.find(i=>i.id===b.dataset.onmap); $(".mapbox").scrollIntoView({behavior:"smooth",block:"start"}); S.map.centerOn({lng:it.lng,lat:it.lat},20000,true); setTimeout(()=>showPop(it),400); });
 }
+// When were we at a planned place? The latest moment the route (GPS or a photo stop) was within ~250 m of it;
+// if never, now — "הגעתי" pressed on the spot.
+function visitWhen(x){
+  const now=new Date(), nowW={date:ymd(now),time:hhmm(now)};
+  if(x.lat==null) return nowW;
+  let best=null;
+  for(const t of tracksOf(S.items)) for(const q of t.pts) if(Math.abs(q[1]-x.lat)<.01&&hav(q,[x.lng,x.lat])<=.25&&(!best||q[2]>best)) best=q[2];
+  for(const s of stopsOf(S.items)){ const ts=stopTs(s); if(s.lat!=null&&ts&&s.time&&hav([s.lng,s.lat],[x.lng,x.lat])<=.3&&(!best||ts>best)) best=ts; }
+  if(!best||Date.now()/1000-best<3600) return nowW;
+  const d=new Date(best*1000); return {date:ymd(d),time:hhmm(d)};
+}
 function renderPlan(p,t){
   const plans=plansOf(S.items), days=S.items.filter(i=>i.kind==="day");
   if(!plans.length && !days.length){ p.innerHTML=`<div class="empty"><h3>מה בתוכנית?</h3>טיסות, לינות, אתרים ומסעדות, לפי ימים. כל מקום עם מיקום מופיע על המפה בצבע של היום שלו.</div>`; return; }
@@ -1095,7 +1106,7 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-sched]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sched; S.open.has(k)?S.open.delete(k):S.open.add(k); renderTripBody(); });
   p.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>planSheet(S.items.find(i=>i.id===b.dataset.edit)));
   p.querySelectorAll("[data-lbp]").forEach(b=>b.onclick=()=>{ const all=plans.filter(x=>assetSrc(x.photo)); lightbox(all.map(x=>({...x.photo,cap:x.title})), all.findIndex(x=>x.id===b.dataset.lbp)); });
-  p.querySelectorAll("[data-arrive]").forEach(b=>b.onclick=()=>{ const x=S.items.find(i=>i.id===b.dataset.arrive); stopSheet(null,{title:x.title,place:x.place,lat:x.lat,lng:x.lng,date:todayStr(),fromPlan:x.id}); });
+  p.querySelectorAll("[data-arrive]").forEach(b=>b.onclick=()=>{ const x=S.items.find(i=>i.id===b.dataset.arrive); const w=visitWhen(x); stopSheet(null,{title:x.title,place:x.place,lat:x.lat,lng:x.lng,date:w.date,time:w.time,fromPlan:x.id}); });
 }
 function renderJournal(p,t){
   const stops=stopsOf(S.items);
@@ -2061,6 +2072,8 @@ function stopSheet(item,preset={}){
     fi.onchange=async()=>{ const files=[...fi.files]; fi.value=""; let got=false;
       files.forEach(f=>pending.push({file:f,url:URL.createObjectURL(f)})); drawThumbs();
       for(const f of files){ const ex=await readExif(f);
+        // The phone's photo picker often strips the capture date: fall back to the file's own time (not "now").
+        if(!ex.date&&f.lastModified&&Date.now()-f.lastModified>3600e3){ const d=new Date(f.lastModified); ex.date=ymd(d); ex.time=hhmm(d); }
         if(ex.lat!=null&&!got&&it.lat==null&&!loc.byExif){ loc.place({lat:ex.lat,lng:ex.lng}); loc.byExif=true; got=true; }
         if(ex.date&&isNew&&!loc.dateSet){ root.querySelector("#sdate").value=ex.date; if(ex.time) root.querySelector("#stime").value=ex.time; loc.dateSet=true; } }
       const n=root.querySelector("#exifnote"); if(n) n.textContent=got?"המיקום נלקח מהתמונה ✓ אפשר לדייק על המפה.":"לא נמצא מיקום בתמונה – לחץ \"אני כאן\" או סמן על המפה."; };

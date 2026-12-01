@@ -870,7 +870,10 @@ const tracksOf = items => items.filter(i=>i.kind==="track"&&i.pts?.length>1).sor
 function stopTs(s){ if(!s.date) return null; const d=parseD(s.date); const [h,m]=(s.time||"12:00").split(":").map(Number); d.setHours(h||0,m||0,0,0); return Math.round(d.getTime()/1000); }
 function routeSegments(tracks, stops){ return withRoads(routeSegmentsRaw(tracks,stops)); }
 function routeSegmentsRaw(tracks, stops){
-  const st=[]; for(const s of stops){ if(s.lat==null) continue; const t=stopTs(s); if(t!=null) st.push([s.lng,s.lat,t,1]); }
+  const st=[]; for(const s of stops){
+    // A stop's photos that carry their own time and place are each a point of the route.
+    const own=(s.photos||[]).filter(a=>a.t&&a.lat!=null); if(own.length){ for(const a of own) st.push([a.lng,a.lat,Math.round(a.t/1000),1]); continue; }
+    if(s.lat==null) continue; const t=stopTs(s); if(t!=null) st.push([s.lng,s.lat,t,1]); }
   const gps=[]; for(const tr of tracks) for(const p of tr.pts) gps.push([p[0],p[1],p[2],0]);
   const ok=gps.filter(p=>!st.some(q=>Math.abs(q[2]-p[2])<=600 && hav(q,p)>3));
   const all=ok.concat(st).sort((a,b)=>a[2]-b[2]);
@@ -1796,7 +1799,7 @@ function trackSheet(t){
     ${other?`<div class="isum"><span>המעקב פועל עכשיו בשביל "${esc(other.name)}". הפעלה כאן תעביר אותו לטיול הזה.</span></div>`:""}
     ${warn.map(w=>`<div class="isum"><span class="bad">${w}</span></div>`).join("")}
     ${sum}
-    <div class="isum" id="kgal"><span>${ico("cam")} <b>תמונות מהגלריה</b></span><span class="muted">תמונות שמצלמים בטיול מצטרפות ליומן לבד, לעצירה מאותו יום ומקום או לעצירה חדשה בשם המקום.</span><span><button class="btn small" id="kgon" hidden>הפעל צירוף אוטומטי</button><button class="btn ghost small" id="kgoff" hidden>כבה</button> <button class="btn ghost small" id="kgnow" hidden>בדוק עכשיו</button></span></div>
+    <div class="isum" id="kgal"><span>${ico("cam")} <b>תמונות מהגלריה</b></span><span class="muted">תמונות שמצלמים בטיול מצטרפות ליומן לבד, לעצירה מאותו יום ומקום או לעצירה חדשה בשם המקום.</span><span><button class="btn small" id="kgon" hidden>הפעל צירוף אוטומטי</button><button class="btn ghost small" id="kgoff" hidden>כבה</button> <button class="btn ghost small" id="kgnow" hidden>בדוק עכשיו</button> <button class="btn ghost small" id="kgre" hidden>סדר את היומן לפי התמונות</button></span></div>
     ${days?`<div class="f"><span>המסלול לפי ימים</span><div class="trkdays">${days}</div></div>`:""}
     <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap">${on?(Track.running?`<button class="btn danger" id="kstop">עצור מעקב</button>`:`<button class="btn" id="kstart">${ico("here")}המשך מעקב</button><button class="btn danger" id="kstop">עצור</button>`):`<button class="btn" id="kstart">${ico("here")}הפעל מעקב</button>`}<button class="btn ghost" id="kset">הגדרות האפליקציה</button></div></div>`, root=>{
     const st=root.querySelector("#kstart"); if(st) st.onclick=()=>{ closeSheet(); startTracking(t.id); };
@@ -1805,6 +1808,8 @@ function trackSheet(t){
     root.querySelector("#kgon").onclick=async()=>{ if(await enableGallery()){ closeSheet(); toast("צירוף תמונות אוטומטי פועל ✓"); } };
     root.querySelector("#kgoff").onclick=async()=>{ await disableGallery(); closeSheet(); };
     root.querySelector("#kgnow").onclick=()=>{ closeSheet(); toast("בודק את הגלריה…"); scanGallery(); };
+    galleryState().then(g=>{ root.querySelector("#kgre").hidden=!g?.on; });
+    root.querySelector("#kgre").onclick=async()=>{ closeSheet(); toast("מסדר את היומן לפי התמונות…"); const n=await rebuildJournalNow(t.id).catch(()=>0); toast(n?"היומן סודר מחדש לפי התמונות ✓":"אין עצירות אוטומטיות לסדר"); };
     root.querySelector("#kset").onclick=()=>nat("Tracker","openSettings").catch(()=>toast("לא הצלחתי לפתוח את ההגדרות"));
     root.querySelectorAll("[data-deltrk]").forEach(b=>confirmBtn(b,"בטוח?",async()=>{ await removeItem(b.dataset.deltrk); closeSheet(); toast("המסלול של היום נמחק"); }));
   });
@@ -1902,6 +1907,87 @@ async function regroupAutoStops(tripId){
   const t=S.trips.get(tripId); if(t) await touchTrip(t);
   return [...out.values()].filter(x=>x.deleted).length;
 }
+/* ---------- The journal built from the photos ----------
+   Every gallery photo keeps its own capture time and place (ref.t, ref.lat/lng). The automatic stops of a day are
+   rebuilt from them: photos taken in one place (≤800 m apart, ≤45 min) make one stop, named after the planned place
+   there (marked visited) or the town; photos in a town always get their own stop; only photos taken on the road
+   between places, outside towns, make a "בדרך" stop, and photos from the air a "בטיסה" one. Stops you edited or
+   wrote in are never rebuilt; photos taken right where they are (≤400 m, ≤4 h) join them. */
+function inTown(pos){ if(!pos) return null; const c=nearestPlace(pos.lat,pos.lng,3); return c; }
+function clusterPhotos(ph){
+  const cl=[]; let cur=null;
+  for(const p of ph){
+    if(cur){
+      const last=cur.photos[cur.photos.length-1], gap=(p.t-last.t)/60000;
+      const d=p.pos&&last.pos?hav([last.pos.lng,last.pos.lat],[p.pos.lng,p.pos.lat]):0;
+      const d0=p.pos&&cur.anchor?hav([cur.anchor.lng,cur.anchor.lat],[p.pos.lng,p.pos.lat]):0;
+      const kmh=d/Math.max(gap/60,1/120);
+      if(cur.flight && gap<=60 && kmh>=200){ cur.photos.push(p); continue; }                 // still in the air
+      if(!cur.flight && gap<=45 && (!p.pos||!last.pos||(d<=.8&&d0<=2))){ cur.photos.push(p); if(!cur.anchor&&p.pos) cur.anchor=p.pos; continue; }
+      if(kmh>=200 && gap<=60 && !cur.flight && cur.photos.length===1 && !inTown(last.pos)){ cur.flight=true; cur.photos.push(p); continue; }
+      cur={photos:[p],anchor:p.pos,flight:false};
+      if(kmh>=200 && gap<=60 && !inTown(p.pos)) cur.flight=true;                              // first photo from the air
+    } else cur={photos:[p],anchor:p.pos,flight:false};
+    cl.push(cur);
+  }
+  // Single quick snaps along the road (moving 20+ km/h, outside towns, ≤30 min apart) join into one "בדרך".
+  const out=[];
+  for(const c of cl){
+    const prev=out[out.length-1], first=c.photos[0];
+    const brief=x=>!x.flight&&x.photos.length<=2&&!inTown(x.anchor)&&(x.photos[x.photos.length-1].t-x.photos[0].t)<10*60e3;
+    if(prev&&brief(c)&&(prev.transit||brief(prev))){
+      const pl=prev.photos[prev.photos.length-1], gap=(first.t-pl.t)/60000, d=first.pos&&pl.pos?hav([pl.pos.lng,pl.pos.lat],[first.pos.lng,first.pos.lat]):0;
+      if(gap<=30&&d/Math.max(gap/60,1/120)>=20){ prev.transit=true; prev.photos.push(...c.photos); continue; }
+    }
+    out.push(c);
+  }
+  return out;
+}
+async function rebuildFromPhotos(tripId,{dates=null,meta=null}={}){
+  const items=(await Store.items(tripId)).filter(i=>!i.deleted), now=Date.now();
+  const stops=items.filter(i=>i.kind==="stop"), free=s=>s.auto&&!s.text&&!s.edited;
+  const take=stops.filter(s=>free(s)&&(!dates||dates.has(s.date)));
+  if(!take.length) return 0;
+  const fixed=stops.filter(s=>!take.includes(s)), plans=plansOf(items).filter(p=>p.lat!=null);
+  const photos=[];
+  for(const s of take) for(const a of s.photos||[]){
+    const m=meta?.get(String(a.name||"").toLowerCase());
+    const t=a.t??m?.t??(stopTs(s)??Date.now()/1000)*1000;
+    const pos=a.lat!=null?{lat:a.lat,lng:a.lng}:m?.pos?m.pos:(s.lat!=null?{lat:s.lat,lng:s.lng}:null);
+    photos.push({ref:{...a,t,...(pos?{lat:pos.lat,lng:pos.lng}:{})},t,pos});
+  }
+  photos.sort((a,b)=>a.t-b.t);
+  const out=new Map(take.map(s=>[s.id,{id:s.id,kind:"stop",createdAt:s.createdAt,updatedAt:now,deleted:true}]));
+  for(const c of clusterPhotos(photos)){
+    const first=c.photos[0], when=new Date(first.t), date=ymd(when);
+    const pos=c.transit&&!c.flight ? (c.photos[Math.floor(c.photos.length/2)].pos||c.anchor) : c.anchor;
+    // Taken right at a stop you made yourself: add the photos there.
+    const mine=pos&&fixed.find(f=>f.date===date&&f.lat!=null&&hav([f.lng,f.lat],[pos.lng,pos.lat])<=.4&&Math.abs((stopTs(f)||0)*1000-first.t)<=4*3600e3);
+    if(mine){ const have=new Set((mine.photos||[]).map(a=>a.id)); mine.photos=[...(mine.photos||[]),...c.photos.map(p=>p.ref).filter(r=>!have.has(r.id))]; mine.updatedAt=now; out.set(mine.id,mine); continue; }
+    const plan=!c.transit&&!c.flight&&pos ? plans.map(p=>[p,hav([p.lng,p.lat],[pos.lng,pos.lat])]).filter(x=>x[1]<=.3).sort((a,b)=>a[1]-b[1])[0]?.[0] : null;
+    const city=pos?nearestPlace(pos.lat,pos.lng,40):null;
+    const title=c.flight?"בטיסה":c.transit?`בדרך${city?` · ליד ${city[0]}`:""}`:(plan?.title||city?.[0]||"רגע מהדרך");
+    const st={id:uid(),kind:"stop",auto:true,title,place:city?.[0]||plan?.place||"",date,time:hhmm(when),text:"",lat:pos?.lat??null,lng:pos?.lng??null,photos:c.photos.map(p=>p.ref),createdAt:now,updatedAt:now};
+    if(c.transit||c.flight) st.transit=true;
+    out.set(st.id,st);
+    if(plan&&!plan.done){ Object.assign(plan,{done:true,autoDone:true,updatedAt:now}); out.set(plan.id,plan); }
+  }
+  await Store.putItems(tripId,[...out.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; }));
+  const t=S.trips.get(tripId); if(t) await touchTrip(t);
+  return take.length;
+}
+async function rebuildJournalNow(tripId){
+  // Fresh capture times and places from the gallery for photos imported before they were stored per photo.
+  let meta=null;
+  try{ const t=S.trips.get(tripId), since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
+    const res=await nat("Gallery","list",{since,until,limit:1000}); meta=new Map();
+    for(const p of res.photos||[]){ const e=exifTime(p.exif), real=e??(p.hasTaken===false?null:p.taken); if(real==null) continue;
+      meta.set(String(p.name||"").toLowerCase(),{t:real,pos:p.lat!=null?{lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)}:null}); } }catch(e){}
+  const n=await rebuildFromPhotos(tripId,{meta});
+  if(S.itemsFor===tripId) loadItems();
+  return n;
+}
+
 async function scanGallery(){
   if(!NATIVE || Gal.busy || document.hidden) return;
   Gal.busy=true;                                           // claimed before any await: two scans at once would add photos twice
@@ -1919,41 +2005,29 @@ async function scanGallery(){
       const listed=res.photos||[];
       for(const p of listed){ const e=exifTime(p.exif); p.real = e ?? (p.hasTaken===false ? null : p.taken); p.ok = p.real!=null && p.real>=since && p.real<=until; if(p.ok) p.taken=p.real; }
       await dropStrays(t,listed.filter(p=>p.hasTaken!==undefined&&!p.ok).map(p=>String(p.name||"").toLowerCase()));
+      if(!(await Store.getMeta("rebuilt1:"+t.id).catch(()=>null)) && listed.some(p=>p.hasTaken!==undefined)){
+        const meta=new Map(listed.filter(p=>p.ok).map(p=>[String(p.name||"").toLowerCase(),{t:p.real,pos:p.lat!=null?{lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)}:null}]));
+        const n=await rebuildFromPhotos(t.id,{meta}); await Store.putMeta("rebuilt1:"+t.id,1);
+        if(n){ toast("סידרתי את היומן מחדש לפי התמונות ✓",3500); if(S.itemsFor===t.id) loadItems(); }
+      }
       const fresh=listed.filter(p=>p.ok&&!done.has(p.id)).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
-      let prev=null;   // the stop the previous photo went to, with its time and position
-      const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map();
+      const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now(), hold=new Map();
       const have=new Set(items.filter(i=>i.kind==="stop").flatMap(s=>(s.photos||[]).map(a=>String(a.name||"").toLowerCase())));
       for(const ph of fresh){
         done.add(ph.id);
-        if(have.has(String(ph.name||"").toLowerCase())) continue;   // already added by hand
-        const when=new Date(ph.taken), date=ymd(when), time=hhmm(when);
+        if(have.has(String(ph.name||"").toLowerCase())) continue;   // already in the journal
+        const date=ymd(new Date(ph.taken));
         const pos = ph.lat!=null ? {lat:+ph.lat.toFixed(6),lng:+ph.lng.toFixed(6)} : posFromTrack(items,date,Math.round(ph.taken/1000));
-        const mins = s => s.time ? Math.abs((+s.time.slice(0,2)*60+ +s.time.slice(3,5)) - (when.getHours()*60+when.getMinutes())) : 0;
-        const sameDay=items.filter(i=>i.kind==="stop"&&i.date===date);
-        let stop = pos
-          ? sameDay.filter(s=>s.lat!=null&&hav([s.lng,s.lat],[pos.lng,pos.lat])<=.4&&mins(s)<=240).sort((a,b)=>mins(a)-mins(b))[0]
-          : sameDay.filter(s=>mins(s)<=120).sort((a,b)=>mins(a)-mins(b))[0];
-        // Photos close in time stay together: nearby ones (≤1.5 km), and ones taken on the move (a plane, a car) — one stop, not one per photo.
-        if(!stop && prev && prev.stop.date===date && ph.taken-prev.t<=45*60e3){
-          const km=pos&&prev.pos?hav([prev.pos.lng,prev.pos.lat],[pos.lng,pos.lat]):0, hrs=Math.max((ph.taken-prev.t)/3600e3,1/60);
-          if(!pos||!prev.pos||km<=1.5||km/hrs>=20){ stop=prev.stop; if(km/hrs>=20) markTransit(stop); }
-        }
         let blob;
         try{ const r=await nat("Gallery","read",{id:ph.id,max:2000}); blob=await (await fetch(`data:${r.type};base64,${r.data}`)).blob(); }
         catch(e){ console.error(e); continue; }
         const fid=uid(); await Store.putBlob(fid,blob,"image/jpeg"); urlCache.set(fid,URL.createObjectURL(blob));
-        const ref={id:fid,type:"image/jpeg",name:ph.name||"photo.jpg"};
-        if(!stop){
-          const plan = pos ? plansOf(items).filter(p=>p.lat!=null).map(p=>[p,hav([p.lng,p.lat],[pos.lng,pos.lat])]).filter(x=>x[1]<=.3).sort((a,b)=>a[1]-b[1])[0]?.[0] : null;
-          const city = pos ? nearestPlace(pos.lat,pos.lng,40) : null;
-          stop={id:uid(),kind:"stop",title:plan?.title||city?.[0]||"רגע מהדרך",place:city?.[0]||plan?.place||"",date,time,text:"",lat:pos?.lat??null,lng:pos?.lng??null,photos:[],auto:true,createdAt:now};
-          items.push(stop);
-          if(plan&&!plan.done){ Object.assign(plan,{done:true,updatedAt:now}); touched.set(plan.id,plan); }
-        }
-        stop.photos=[...(stop.photos||[]),ref]; stop.updatedAt=now; touched.set(stop.id,stop); have.add(ref.name.toLowerCase()); added++;
-        prev={stop,t:ph.taken,pos:pos||prev?.pos||null};
+        const ref={id:fid,type:"image/jpeg",name:ph.name||"photo.jpg",t:ph.taken,...(pos?{lat:pos.lat,lng:pos.lng}:{})};
+        // Parked in a holding stop for the day; the rebuild below gives every photo its place in the journal.
+        if(!hold.has(date)) hold.set(date,{id:uid(),kind:"stop",auto:true,title:"",date,time:hhmm(new Date(ph.taken)),text:"",lat:pos?.lat??null,lng:pos?.lng??null,photos:[],createdAt:now,updatedAt:now});
+        hold.get(date).photos.push(ref); have.add(ref.name.toLowerCase()); added++;
       }
-      if(touched.size){ await Store.putItems(t.id,[...touched.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; })); await touchTrip(t); }
+      if(hold.size){ await Store.putItems(t.id,[...hold.values()]); await rebuildFromPhotos(t.id,{dates:new Set(hold.keys())}); }
       await Store.putMeta("galleryDone",[...done]);
       if(S.itemsFor===t.id) loadItems();
     }
@@ -2083,7 +2157,7 @@ function stopSheet(item,preset={}){
       try{ for(let i=0;i<pending.length;i++){ b.textContent=`שומר תמונה ${i+1}/${pending.length}…`; photos.push(await storeFile(pending[i].file,2000)); } }
       catch(err){ b.disabled=false; b.textContent="שמור"; writeError(err); return; }
       b.textContent="שומר…";
-      const data={kind:"stop",title:root.querySelector("#stitle").value.trim(),place:root.querySelector("#splace").value.trim(),date:root.querySelector("#sdate").value,time:root.querySelector("#stime").value,text:root.querySelector("#stext").value.trim(),photos:photos.map(refOut),...locValue(root,loc)};
+      const data={kind:"stop",edited:true,title:root.querySelector("#stitle").value.trim(),place:root.querySelector("#splace").value.trim(),date:root.querySelector("#sdate").value,time:root.querySelector("#stime").value,text:root.querySelector("#stext").value.trim(),photos:photos.map(refOut),...locValue(root,loc)};
       const id=await save(item?.id||null,data);
       if(id&&preset.fromPlan) await save(preset.fromPlan,{done:true},true);
       if(id){ closeSheet(); toast(isNew?"נוסף ליומן ✓":"נשמר ✓"); if(preset.fromPlan){ S.tab="journal"; renderTripBody(); } } else { b.disabled=false; b.textContent="שמור"; } };

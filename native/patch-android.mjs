@@ -8,6 +8,8 @@ let g = await readFile(gradle, "utf8");
 // Every build gets a higher version number, so Android installs it as an update.
 // Fused location for TrackerService.
 if (!g.includes("play-services-location")) g = g.replace(/dependencies\s*\{/, 'dependencies {\n    implementation "com.google.android.gms:play-services-location:21.3.0"');
+// Google sign-in (GoogleAuthPlugin) for the trip's Drive folder.
+if (!g.includes("play-services-auth")) g = g.replace(/dependencies\s*\{/, 'dependencies {\n    implementation "com.google.android.gms:play-services-auth:21.3.0"');
 g = g.replace(/versionCode \d+/, `versionCode ${build}`).replace(/versionName "[^"]*"/, `versionName "1.${build}"`);
 await writeFile(gradle, g);
 

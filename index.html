@@ -504,7 +504,7 @@ class SvgMap {
       g.append("path").attr("class","pl").attr("stroke",dayColor(this.trip,b.date)).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
     // Recorded GPS track = the real route. Days without a track fall back to a line through that day's stops.
     let anim=null;
-    for(const seg of routeSegments(this.tracks,this.stops)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
+    for(const seg of routeSegments(this.tracks,this.stops,this.plans)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
     const sp=[];
     if(anim&&this.animateNext&&sp.length<2){ const L=anim.node().getTotalLength(); anim.classed("draw",true).style("--len",L); this.animateNext=false; }
     if(sp.length>1){ const p=g.append("path").attr("class","rt").attr("d",this.line(sp)); if(this.animateNext){ const L=p.node().getTotalLength(); p.classed("draw",true).style("--len",L); this.animateNext=false; } }
@@ -592,7 +592,7 @@ class LeafMap {
       L.polyline([ll(a),ll(b)],{color:dayColor(this.trip,b.date),weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
     // The real route: recorded tracks, or a line through the stops on days without one.
     const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E07020",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
-    for(const seg of routeSegments(this.tracks,this.stops)) route(seg.map(p=>[p[1],p[0]]));
+    for(const seg of routeSegments(this.tracks,this.stops,this.plans)) route(seg.map(p=>[p[1],p[0]]));
     // Markers: planned places as coloured dots, journal stops as photos (or numbers) on top.
     for(const p of this.plans){
       const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:dayColor(this.trip,p.date),fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
@@ -726,7 +726,7 @@ class GlobeMap {
     const pl=[]; for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
       pl.push({type:"Feature",properties:{c:dayColor(this.trip,b.date)},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
     m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
-    const segs=routeSegments(this.tracks,this.stops).map(seg=>seg.map(p=>[p[0],p[1]]));
+    const segs=routeSegments(this.tracks,this.stops,this.plans).map(seg=>seg.map(p=>[p[0],p[1]]));
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
     m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date),v:!!p.done},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
     this.placeMarkers();
@@ -856,6 +856,7 @@ async function boot(){
   resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000); setTimeout(scheduleReminders,5000);
     Store.getMeta("dedupe1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await dedupePhotos(id).catch(()=>0); await Store.putMeta("dedupe1",1); if(n&&S.itemsFor) loadItems(); });
     Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
+    setTimeout(()=>repairJournal3().catch(e=>console.error("repair3",e)),3000);
     // Opened empty (new install) but a backup exists on the phone: offer to bring everything back.
     if(!S.trips.size) nat("Filesystem","stat",{path:BACKUP_FILE,directory:"DOCUMENTS"}).then(()=>{ if(!S.trips.size&&!$("#scrim")) restoreSheet(); }).catch(()=>{}); }
 }
@@ -881,13 +882,31 @@ const tracksOf = items => items.filter(i=>i.kind==="track"&&i.pts?.length>1).sor
    (over 3 km away within 10 minutes) is dropped. Two GPS points more than 3 hours apart (a flight, phone off)
    aren't joined by a straight line — unless stops lie between them, which then draw the way. */
 function stopTs(s){ if(!s.date) return null; const d=parseD(s.date); const [h,m]=(s.time||"12:00").split(":").map(Number); d.setHours(h||0,m||0,0,0); return Math.round(d.getTime()/1000); }
-function routeSegments(tracks, stops){ return withRoads(routeSegmentsRaw(tracks,stops)); }
-function routeSegmentsRaw(tracks, stops){
+function routeSegments(tracks, stops, plans=[]){ return withRoads(routeSegmentsRaw(tracks,stops,plans)); }
+/* Places from the plan that we've been to (marked visited, or a flight on a day that has passed) are points of the
+   route too, so a day with no GPS and no placed photos still shows the way we went (airport → hotel, on the roads).
+   Only where nothing real was recorded near them: a plan's time if it has one, else spread over the day in plan order. */
+function visitedPlanPoints(plans,real){
+  const today=todayStr(), byDay=new Map();
+  for(const p of plans){ if(p.lat==null||!p.date) continue;
+    if(!(p.done||(p.type==="flight"&&p.date<today))) continue;
+    if(real.some(q=>hav(q,[p.lng,p.lat])<=.4)) continue;
+    (byDay.get(p.date)||byDay.set(p.date,[]).get(p.date)).push(p); }
+  const out=[];
+  for(const [date,ps] of byDay){ const loose=ps.filter(p=>!p.time);
+    for(const p of ps){ const d=parseD(date);
+      if(p.time){ const [h,m]=p.time.split(":").map(Number); d.setHours(h||0,m||0,0,0); }
+      else { const k=loose.indexOf(p); d.setHours(8,0,0,0); d.setTime(d.getTime()+(k+1)*13*36e5/(loose.length+1)); }
+      out.push([p.lng,p.lat,Math.round(d.getTime()/1000),1]); } }
+  return out;
+}
+function routeSegmentsRaw(tracks, stops, plans=[]){
   const st=[]; for(const s of stops){
     // A stop's photos that carry their own time and place are each a point of the route.
     const own=(s.photos||[]).filter(a=>a.t&&a.lat!=null); if(own.length){ for(const a of own) st.push([a.lng,a.lat,Math.round(a.t/1000),1]); continue; }
     if(s.lat==null) continue; const t=stopTs(s); if(t!=null) st.push([s.lng,s.lat,t,1]); }
   const gps=[]; for(const tr of tracks) for(const p of tr.pts) gps.push([p[0],p[1],p[2],0]);
+  st.push(...visitedPlanPoints(plans,st.concat(gps)));
   const ok=gps.filter(p=>!st.some(q=>Math.abs(q[2]-p[2])<=600 && hav(q,p)>3));
   const all=ok.concat(st).sort((a,b)=>a[2]-b[2]);
   const segs=[]; let seg=[];
@@ -945,12 +964,12 @@ async function runRoads(){
 }
 function redrawRoads(){ clearTimeout(roadRedraw); roadRedraw=setTimeout(()=>{ if(S.view.name==="trip") renderTripBody(); },300); }
 const segKm = segs => segs.reduce((n,seg)=>{ for(let i=1;i<seg.length;i++) n+=hav(seg[i-1],seg[i]); return n; },0);
-function dayRouteKm(items,date){ return segKm(routeSegments(tracksOf(items).filter(t=>t.date===date), stopsOf(items).filter(s=>s.date===date))); }
+function dayRouteKm(items,date){ return segKm(routeSegments(tracksOf(items).filter(t=>t.date===date), stopsOf(items).filter(s=>s.date===date), plansOf(items).filter(p=>p.date===date))); }
 function trackKm(pts){ let km=0; for(let i=1;i<pts.length;i++) if(pts[i][2]-pts[i-1][2]<=10800) km+=hav(pts[i-1],pts[i]); return km; }
 function sampleTrack(tracks,every){ const out=[]; for(const t of tracks) for(let i=0;i<t.pts.length;i+=every) out.push(t.pts[i]); for(const t of tracks) if(t.pts.length) out.push(t.pts[t.pts.length-1]); return out; }
 function statsOf(trip, items){
   const stops=stopsOf(items).filter(s=>s.lat!=null), tracks=tracksOf(items), tracked=new Set(tracks.map(t=>t.date));
-  const km=segKm(routeSegments(tracks,stops));
+  const km=segKm(routeSegments(tracks,stops,plansOf(items)));
   let pkm=0; const pl=plansOf(items).filter(p=>p.lat!=null); for(let i=1;i<pl.length;i++) pkm+=hav([pl[i-1].lng,pl[i-1].lat],[pl[i].lng,pl[i].lat]);
   const cs=new Map(); (stops.length||tracks.length?stops:pl).forEach(s=>{ const c=countryAt(s.lng,s.lat); if(c) cs.set(c.id,countryName(c)); });
   for(const p of sampleTrack(tracks,40)){ const c=countryAt(p[0],p[1]); if(c) cs.set(c.id,countryName(c)); }
@@ -1092,11 +1111,14 @@ function bindCommon(p){
 // if never, now — "הגעתי" pressed on the spot.
 function visitWhen(x){
   const now=new Date(), nowW={date:ymd(now),time:hhmm(now)};
-  if(x.lat==null) return nowW;
+  // No sign of when we were there, and the place was planned for an earlier day: that day, not today.
+  const planned=x.date&&x.date<nowW.date?{date:x.date,time:""}:nowW;
+  if(x.lat==null) return planned;
   let best=null;
   for(const t of tracksOf(S.items)) for(const q of t.pts) if(Math.abs(q[1]-x.lat)<.01&&hav(q,[x.lng,x.lat])<=.25&&(!best||q[2]>best)) best=q[2];
   for(const s of stopsOf(S.items)){ const ts=stopTs(s); if(s.lat!=null&&ts&&s.time&&hav([s.lng,s.lat],[x.lng,x.lat])<=.3&&(!best||ts>best)) best=ts; }
-  if(!best||Date.now()/1000-best<3600) return nowW;
+  if(!best) return planned;
+  if(Date.now()/1000-best<3600) return nowW;
   const d=new Date(best*1000); return {date:ymd(d),time:hhmm(d)};
 }
 function renderPlan(p,t){
@@ -1334,7 +1356,7 @@ const libP={};
 function loadLib(url,global){ return libP[url] ||= new Promise((res,rej)=>{ if(window[global]) return res(window[global]); const s=document.createElement("script"); s.src=url; s.onload=()=>res(window[global]); s.onerror=()=>{ delete libP[url]; rej(new Error("lib")); }; document.head.append(s); }); }
 const H2C_URL="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", JSPDF_URL="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js";
 function routeMapImage(items,w,h){
-  const segs=routeSegments(tracksOf(items),stopsOf(items)), stops=stopsOf(items).filter(s=>s.lat!=null), plans=plansOf(items).filter(p=>p.lat!=null);
+  const segs=routeSegments(tracksOf(items),stopsOf(items),plansOf(items)), stops=stopsOf(items).filter(s=>s.lat!=null), plans=plansOf(items).filter(p=>p.lat!=null);
   const pts=segs.flat().map(p=>[p[0],p[1]]).concat(stops.map(s=>[s.lng,s.lat])); if(!pts.length) plans.forEach(p=>pts.push([p.lng,p.lat]));
   if(!pts.length) return null;
   const c=document.createElement("canvas"); c.width=w*2; c.height=h*2; const x=c.getContext("2d"); x.scale(2,2);
@@ -1456,6 +1478,9 @@ async function driveList(tok,root){
       page=r.nextPageToken||""; } while(page); }
   return out;
 }
+// Capture time written in a phone photo's file name (20261129_093152.jpg, IMG_20261129_093152.jpg, PXL_…), read as local time.
+const nameTime = s => { const m=String(s||"").match(/(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)/); if(!m) return null;
+  const d=new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]); return d.getMonth()===m[2]-1&&+m[4]<24?d.getTime():null; };
 const exifTime = s => { const m=String(s||"").match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/); return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]).getTime():null; };
 async function syncDrive(trip,{interactive=false,onStep=()=>{}}={}){
   if(!NATIVE||!trip.drive?.id) return null;
@@ -1684,13 +1709,14 @@ async function diagnostics(){
   const t=currentTrip()||activeTrip()||[...S.trips.values()][0]; if(!t) return out;
   out.trip={id:t.id,name:t.name,start:t.start,end:t.end};
   const items=(await Store.items(t.id)).filter(i=>!i.deleted);
-  out.stops=stopsOf(items).map(s=>({id:s.id,title:s.title,date:s.date,time:s.time,lat:s.lat,lng:s.lng,auto:!!s.auto,transit:!!s.transit,edited:!!s.edited,text:!!s.text,photos:(s.photos||[]).map(a=>({name:a.name,t:a.t?new Date(a.t).toISOString():null,lat:a.lat,lng:a.lng}))}));
+  out.stops=stopsOf(items).map(s=>({id:s.id,title:s.title,date:s.date,time:s.time,lat:s.lat,lng:s.lng,auto:!!s.auto,transit:!!s.transit,edited:!!s.edited,text:!!s.text,photos:(s.photos||[]).map(a=>({name:a.name,t:a.t?new Date(a.t).toISOString():null,lat:a.lat,lng:a.lng,geo:a.geo}))}));
   out.tracks=tracksOf(items).map(x=>({date:x.date,points:x.pts.length}));
   out.plans=plansOf(items).filter(p=>p.lat!=null).map(p=>({title:p.title,date:p.date,lat:p.lat,lng:p.lng,done:!!p.done}));
   try{ const since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
     const r=await call("Gallery","list",{since,until,limit:1000});
     out.galleryList=(r.photos||[]).map(p=>({name:p.name,taken:p.taken?new Date(p.taken).toISOString():null,hasTaken:p.hasTaken,exif:p.exif||null,lat:p.lat??null,lng:p.lng??null})); }catch(e){ out.galleryList={error:String(e?.message||e)}; }
-  for(const k of ["rebuilt1:"+t.id,"regroup1","dedupe1","galleryDone"]) out[k]=await Store.getMeta(k).then(v=>Array.isArray(v)?v.length:v).catch(()=>null);
+  out.galleryByDay=Array.isArray(out.galleryList)?out.galleryList.reduce((m,p)=>{ const d=(p.exif||p.taken||"?").slice(0,10).replace(/:/g,"-"); m[d]=(m[d]||0)+1; return m; },{}):null;
+  for(const k of ["rebuilt1:"+t.id,"rebuilt2:"+t.id,"rebuilt3:"+t.id,"regroup1","dedupe1","galleryDone"]) out[k]=await Store.getMeta(k).then(v=>Array.isArray(v)?v.length:v).catch(()=>null);
   return out;
 }
 async function sendDiagnostics(){
@@ -2069,7 +2095,17 @@ function clusterPhotos(ph){
     }
     out.push(c);
   }
-  return out;
+  // Back at the same place with nothing else in between (a hotel in the evening and again in the morning): one stop.
+  const res=[];
+  for(const c of out){
+    const prev=res[res.length-1];
+    if(prev&&!prev.flight&&!prev.transit&&!c.flight&&!c.transit&&prev.anchor&&c.anchor){
+      const gap=(c.photos[0].t-prev.photos[prev.photos.length-1].t)/36e5;
+      if(gap<=14&&hav([prev.anchor.lng,prev.anchor.lat],[c.anchor.lng,c.anchor.lat])<=.5){ prev.photos.push(...c.photos); continue; }
+    }
+    res.push(c);
+  }
+  return res;
 }
 async function rebuildFromPhotos(tripId,{dates=null,meta=null}={}){
   const items=(await Store.items(tripId)).filter(i=>!i.deleted), now=Date.now();
@@ -2078,12 +2114,23 @@ async function rebuildFromPhotos(tripId,{dates=null,meta=null}={}){
   if(!take.length) return 0;
   const fixed=stops.filter(s=>!take.includes(s)), plans=plansOf(items).filter(p=>p.lat!=null);
   const photos=[];
+  // Earlier versions saved each photo with its stop's time, not its own. Phone photos carry their real capture time in
+  // the file name (20261129_093152.jpg, in the phone's clock at that moment). For each group of photos that share a
+  // saved time, find the clock offset that makes one of them land exactly on it (the one that started the stop), and
+  // read every photo of the group from its name with that offset. No match → keep the saved time.
+  const nameOff=new Map();
+  for(const s of take){ const g=new Map();
+    for(const a of s.photos||[]){ const n=nameTime(a.name); if(n==null||a.t==null) continue; (g.get(a.t)||g.set(a.t,[]).get(a.t)).push(n); }
+    for(const [t,ns] of g){ let off=null;
+      for(const n of ns.sort((x,y)=>x-y)){ const k=Math.round((n-t)/9e5)*9e5, r=n-k-t; if(Math.abs(k)<=14*36e5&&r>=0&&r<6e4){ off=k; break; } }
+      if(off!=null) nameOff.set(s.id+"|"+t,off); } }
   // A photo's place comes only from the photo itself (gallery EXIF) or the recorded track at that moment — never
   // from the stop it happened to be in (that glued unplaced photos to one spot). Places saved by earlier versions
   // without a source don't count.
   for(const s of take) for(const a of s.photos||[]){
     const m=meta?.get(String(a.name||"").toLowerCase());
-    const t=m?.t??a.t??(stopTs(s)??Date.now()/1000)*1000;
+    const off=a.t!=null?nameOff.get(s.id+"|"+a.t):null, nt=off!=null?nameTime(a.name):null;
+    const t=m?.t??(nt!=null?nt-off:null)??a.t??(stopTs(s)??Date.now()/1000)*1000;
     let pos=null, geo=null;
     if(m?.pos){ pos=m.pos; geo="photo"; }
     else if(a.lat!=null&&(a.geo==="photo"||a.geo==="track")){ pos={lat:a.lat,lng:a.lng}; geo=a.geo; }
@@ -2118,6 +2165,27 @@ async function rebuildFromPhotos(tripId,{dates=null,meta=null}={}){
   await Store.putItems(tripId,[...out.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; }));
   const t=S.trips.get(tripId); if(t) await touchTrip(t);
   return take.length;
+}
+// Once per trip: put "arrived" stops made the day after back on their planned day, and rebuild the automatic stops
+// with each photo's real time (from its file name) so they're split and named correctly.
+async function repairJournal3(){
+  for(let i=0;i<60&&Gal.busy;i++) await new Promise(r=>setTimeout(r,1000));   // not while the gallery is being read
+  Gal.busy=true; try{ await repairJournal3_(); } finally{ Gal.busy=false; }
+}
+async function repairJournal3_(){
+  let fixed=0;
+  for(const t of [...S.trips.values()].filter(x=>!x.deleted)){
+    const key="rebuilt3:"+t.id; if(await Store.getMeta(key).catch(()=>null)) continue;
+    const items=(await Store.items(t.id)).filter(i=>!i.deleted), plans=plansOf(items), now=Date.now(), upd=[];
+    for(const s of items.filter(i=>i.kind==="stop"&&!i.auto&&!i.text&&!i.time&&!(i.photos||[]).length)){
+      const p=plans.find(p=>p.title===s.title&&p.date&&p.date<s.date); if(!p) continue;
+      const c={...s,date:p.date,updatedAt:now}; delete c.tripId; delete c._n; upd.push(c); }
+    if(upd.length){ await Store.putItems(t.id,upd); await touchTrip(t); }
+    if(items.some(i=>i.kind==="stop"&&i.auto)) fixed+=await rebuildJournalNow(t.id).catch(e=>{ console.error(e); return 0; });
+    else if(upd.length&&S.itemsFor===t.id) loadItems();
+    await Store.putMeta(key,1);
+  }
+  if(fixed) toast("סידרתי את היומן לפי השעה האמיתית של כל תמונה ✓",3500);
 }
 async function rebuildJournalNow(tripId){
   // Fresh capture times and places from the gallery for photos imported before they were stored per photo.
@@ -2271,6 +2339,18 @@ const locValue=(root,state)=>root.querySelector("#pnone").checked?{lat:null,lng:
 const actions=(isNew,delLabel)=>`<div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="ssave">שמור</button><button class="btn ghost" id="scancel">ביטול</button></div>${isNew?"":`<button class="btn danger small" id="sdel">${delLabel}</button>`}</div>`;
 const refOut = a => ({id:a.id,type:a.type||"image/jpeg",...(a.name?{name:a.name}:{})});
 
+// Photos that ended up in the wrong stop: move all of them to another stop of the same days (it keeps them from now on).
+const moveTargets=item=>!item?.photos?.length?[]:stopsOf(S.items).filter(s=>s.id!==item.id&&s.date&&item.date&&Math.abs(dayDiff(s.date,item.date))<=1).sort(byWhen);
+function moveField(item){ const xs=moveTargets(item); if(!xs.length) return "";
+  return `<div class="f"><span>התמונות שייכות לעצירה אחרת?</span><div style="display:flex;gap:8px"><select id="smove"><option value="">בחר עצירה…</option>${xs.map(s=>`<option value="${esc(s.id)}">${esc(fmtShort.format(parseD(s.date)))}${s.time?" "+esc(s.time):""} · ${esc(s.title||"עצירה")}</option>`).join("")}</select><button type="button" class="btn ghost" id="smovego">העבר</button></div></div>`; }
+function mountMove(root,item){ const b=root.querySelector("#smovego"); if(!b) return;
+  b.onclick=async()=>{ const id=root.querySelector("#smove").value; const tg=S.items.find(i=>i.id===id); if(!tg) return toast("בחר לאיזו עצירה להעביר");
+    b.disabled=true; const have=new Set((tg.photos||[]).map(a=>a.id));
+    const ok=await save(tg.id,{photos:[...(tg.photos||[]).map(stripRef),...item.photos.filter(a=>!have.has(a.id)).map(stripRef)],edited:true},true);
+    if(!ok){ b.disabled=false; return; }
+    if(item.text) await save(item.id,{photos:[]},true); else await removeItem(item.id);
+    closeSheet(); toast(`${item.photos.length} תמונות הועברו אל ${tg.title||"העצירה"} ✓`); }; }
+const stripRef=a=>{ const c={...a}; delete c.url; return c; };
 function stopSheet(item,preset={}){
   const it=item||preset, isNew=!item, photos=[...(item?.photos||[])], pending=[], loc={};
   openSheet(`<h2>${isNew?"רגע לזכור":"עריכת עצירה"}</h2>
@@ -2280,8 +2360,8 @@ function stopSheet(item,preset={}){
     <label class="f"><span>מקום</span><input type="text" id="splace" value="${esc(it.place||"")}" placeholder="עיר, אתר או אזור"></label>
     <div class="grid2"><label class="f"><span>תאריך</span><input type="date" id="sdate" value="${esc(it.date||todayStr())}"></label><label class="f"><span>שעה</span><input type="time" id="stime" value="${esc(it.time||"")}"></label></div>
     <label class="f"><span>מה קרה כאן</span><textarea id="stext" placeholder="כמה מילים לזיכרון…">${esc(it.text||"")}</textarea></label>
-    ${locationField(it)}${actions(isNew,"מחק עצירה")}`, root=>{
-    mountLocation(root,it,loc);
+    ${locationField(it)}${moveField(item)}${actions(isNew,"מחק עצירה")}`, root=>{
+    mountLocation(root,it,loc); mountMove(root,item);
     const sug=mountPlaceSuggest(root.querySelector("#spoi"),()=>root.querySelector("#pnone").checked?null:loc,pl=>{ root.querySelector("#stitle").value=pl.name; root.querySelectorAll("#spoi .poi").forEach(b=>b.classList.toggle("on",b.querySelector("b").textContent===pl.name)); });
     loc.onChange=()=>sug.refresh(); sug.refresh();
     const drawThumbs=()=>{ root.querySelector("#thumbs").innerHTML=[...photos.map((a,i)=>`<div class="thumb"><img src="${esc(assetSrc(a))}" alt=""><button type="button" data-rm="o${i}" aria-label="הסר">×</button></div>`),...pending.map((p,i)=>`<div class="thumb"><img src="${p.url}" alt=""><button type="button" data-rm="p${i}" aria-label="הסר">×</button></div>`)].join("");

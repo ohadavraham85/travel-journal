@@ -299,7 +299,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .f{display:grid;gap:4px}
 .f>span{font-size:.82rem;font-weight:600;color:var(--muted)}
 .f small{color:var(--muted)}
-input[type=text],input[type=date],input[type=time],textarea,select{width:100%;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;color:var(--ink)}
+input[type=text],input[type=search],input[type=date],input[type=time],textarea,select{width:100%;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;color:var(--ink)}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 textarea{min-height:90px;resize:vertical}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -343,6 +343,9 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
+.srlist{display:grid;gap:4px}.srlist:empty{display:none}
+.sres{border:1px solid var(--line);background:#fff;border-radius:12px;padding:8px 12px;display:grid;text-align:start;font:inherit;line-height:1.3}.sres small{color:var(--muted)}
+.herepop .hl{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow:auto}
 .dwsel{display:flex;gap:6px;flex-wrap:wrap}.dwsel .chip{cursor:pointer;font:inherit;font-weight:600}
 .wrap>.topbar.hometop{position:relative;top:auto;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .hometop .sp{flex:1}
@@ -744,7 +747,7 @@ class GlobeMap {
     m.on("moveend",()=>{ if(this.ready&&Math.abs(m.getZoom()-(this.lastZ??-9))>.1){ this.placeMarkers(); } this.opts.onMove&&this.opts.onMove(this.center()); });
     m.on("zoomend",()=>this.labels());
     m.on("click",e=>{ const f=this.ready&&m.queryRenderedFeatures(e.point,{layers:["plans"]})[0];
-      if(f){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank(); });
+      if(f){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank({lng:e.lngLat.lng,lat:e.lngLat.lat}); });
     m.on("mouseenter","plans",()=>m.getCanvas().style.cursor="pointer"); m.on("mouseleave","plans",()=>m.getCanvas().style.cursor="");
     this.ro=new ResizeObserver(()=>m.resize()); this.ro.observe(host);
   }
@@ -1081,7 +1084,8 @@ function renderTrip(){
     <div class="tabs glass" role="tablist" id="tabs"></div>
     <div class="panel" id="panel"></div></div>
    <button class="btn fab" id="fab" hidden></button>`;
-  S.map=new TripMap($("#map"),{onMarker:showPop, onBlank:()=>{ $("#mpop").innerHTML=""; }});
+  // Tapping an empty spot: close the open card, or show what's there to add to the plan.
+  S.map=new TripMap($("#map"),{onMarker:showPop, onBlank:ll=>{ const box=$("#mpop"); if(box.innerHTML){ box.innerHTML=""; return; } if(ll&&S.canWrite) whatsHerePop(ll); }});
   if(S.me&&S.map.setMe) S.map.setMe(S.me);
   const ml=$("#mlayer"); if(S.map.setMode){ ml.hidden=false; const lbl=()=>ml.title=mapMode()==="sat"?"עבור למפת רחובות":"עבור לתצלום לוויין"; lbl();
     ml.onclick=()=>{ const m=mapMode()==="sat"?"map":"sat"; S.map.setMode(m); lbl(); toast(m==="sat"?"תצלום לוויין":"מפת רחובות",1400); }; }
@@ -1116,6 +1120,30 @@ function startMeWatch(ask){
 function stopMeWatch(){ if(S.meWatch!=null){ navigator.geolocation.clearWatch(S.meWatch); S.meWatch=null; } }
 document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopMeWatch(); else if(S.view.name==="trip"&&S.map?.setMe) startMeWatch(false); });
 function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]).concat(sampleTrack(trackList(),10)); S.map.fit(pts,{animate,padTop:64}); }
+// "What's here?" on the trip map: the named places at a tapped point, each one tap away from the plan.
+async function whatsHerePop(ll){
+  const box=$("#mpop"), t=currentTrip(); if(!box||!t) return;
+  const day=S.dayFilter||(activeTrip()?.id===t.id?todayStr():t.start||todayStr());
+  box.innerHTML=`<div class="mpop noimg herepop"><div class="b"><h4>מה יש כאן?</h4><div class="hl"><span class="muted">מחפש מקומות…</span></div>
+    <div class="acts"><button class="lnk" id="hpin">${ico("plus")}הוסף את הנקודה הזאת</button></div></div><button class="x" aria-label="סגור">×</button></div>`;
+  box.querySelector(".x").onclick=e=>{ e.stopPropagation(); box.innerHTML=""; };
+  box.querySelector("#hpin").onclick=()=>{ box.innerHTML=""; planSheet(null,{lat:+ll.lat.toFixed(6),lng:+ll.lng.toFixed(6),date:day}); };
+  try{ const list=await nearbyPlaces(ll.lat,ll.lng), hl=box.querySelector(".hl"); if(!hl) return;
+    hl.innerHTML=list.length?list.map((p,i)=>`<button type="button" class="poi" data-i="${i}"><b>${esc(p.name)}</b><small>${esc(p.kind)} · ${Math.round(p.dist*1000)} מ׳ · הוסף לתוכנית</small></button>`).join(""):`<span class="muted">אין כאן מקומות עם שם. אפשר להוסיף את הנקודה עצמה.</span>`;
+    hl.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ const p=list[+b.dataset.i]; box.innerHTML=""; planSheet(null,{title:p.name,type:typeOfKind(p.kind),lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6),date:day,place:nearestPlace(p.lat,p.lng,40)?.[0]||""}); }); }
+  catch(e){ const hl=box.querySelector(".hl"); if(hl) hl.innerHTML=`<span class="muted">אין חיבור לאינטרנט – אפשר להוסיף את הנקודה עצמה.</span>`; }
+}
+const typeOfKind = k => ({"לינה":"stay","מסעדה":"food","בית קפה":"food","בר":"food","פארק וטבע":"nature","חנות":"shop","שוק":"shop"})[k]||"visit";
+// Search a place by name (OpenStreetMap / Nominatim), biased to the trip's area.
+async function searchPlacesOnline(q,near){
+  let vb=""; if(near) vb=`&viewbox=${near.lng-1.5},${near.lat+1},${near.lng+1.5},${near.lat-1}`;
+  const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&accept-language=he,en&q=${encodeURIComponent(q)}${vb}`);
+  if(!r.ok) throw new Error("search "+r.status);
+  const j=await r.json();
+  return j.map(x=>{ const a=x.address||{}, name=x.name||String(x.display_name).split(",")[0];
+    const kind=x.type==="hotel"||x.type==="hostel"||x.type==="guest_house"||x.type==="apartment"?"לינה":x.category==="amenity"&&/restaurant|fast_food/.test(x.type)?"מסעדה":x.category==="amenity"&&/cafe|bar|pub/.test(x.type)?"בית קפה":x.type==="museum"?"מוזיאון":x.category==="tourism"||x.category==="historic"?"אטרקציה":x.category==="leisure"?"פארק וטבע":x.category==="shop"?"חנות":"מקום";
+    return {name,kind,lat:+(+x.lat).toFixed(6),lng:+(+x.lon).toFixed(6),city:a.city||a.town||a.village||a.municipality||"",addr:[a.road,a.house_number,a.city||a.town||a.village].filter(Boolean).join(" ")}; });
+}
 function showPop(p){
   const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#B8531A" : dayColor(t,p.date);
   const img0 = p.kind==="stop" ? p.photos?.[0] : p.photo; const img=assetSrc(img0);
@@ -1829,6 +1857,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [45,"שינוי התוכנית תוך כדי: חיפוש מקום לפי שם (למשל מלון אחר) כדי להוסיף או להחליף, הצעות של מקומות ליד הסיכה, ולחיצה על נקודה במפה מראה \"מה יש כאן\" להוספה לתוכנית."],
   [44,"\"נראה שאתה ב…\" מגיע אחרי 5 דקות (אפשר 3/5/10 בהגדרות), עם השם המדויק של המקום גם כשהאפליקציה סגורה, וגם במלון ביום."],
   [43,"כפתור ההגדרות עבר לראש מסך הבית, והפס הירוק של המעקב כבר לא מוסתר מאחורי הכותרת."],
   [42,"המספרים בראש הטיול לחיצים: מתוכנן מול מה שעשיתם (ימים, מקומות, ק״מ, תמונות), עם פירוט לכל יום וקישור ליום עצמו."],
@@ -2533,11 +2562,12 @@ function stopSheet(item,preset={}){
       if(id){ closeSheet(); toast(isNew?"נוסף ליומן ✓":"נשמר ✓"); if(preset.fromPlan){ S.tab="journal"; renderTripBody(); } } else { b.disabled=false; b.textContent="שמור"; } };
   });
 }
-function planSheet(item){
-  const it=item||{}, loc={}, t=currentTrip(), cur=it.type||"visit"; let photo=it.photo||null, newPhoto=null;
+function planSheet(item,preset={}){
+  const it=item||preset, loc={}, t=currentTrip(), cur=it.type||"visit"; let photo=it.photo||null, newPhoto=null;
   openSheet(`<h2>${item?"עריכה":"מה בתוכנית?"}</h2>
+    <div class="f"><span>${item?"להחליף את המקום? חפש מקום אחר":"חיפוש מקום"}</span><input type="search" id="psq" placeholder="למשל: מלון בריסטול קרקוב" enterkeyhint="search"><div class="srlist" id="psr"></div></div>
     <div class="f"><span>סוג</span><div class="typegrid">${Object.entries(PLAN_TYPES).map(([k,v])=>`<label style="--c:${TYPE_C[k]}"><input type="radio" name="ptype" value="${k}" ${cur===k?"checked":""}><span>${ico(k)}${v}</span></label>`).join("")}</div></div>
-    <label class="f"><span>מה</span><input type="text" id="ptitle" value="${esc(it.title||"")}" placeholder="למשל: מחנה מיידנק"></label>
+    <label class="f"><span>מה</span><input type="text" id="ptitle" value="${esc(it.title||"")}" placeholder="למשל: מחנה מיידנק"></label><div class="pois" id="ppoi"></div>
     <div class="grid2"><label class="f"><span>יום</span><input type="date" id="pdate" value="${esc(it.date||t?.start||"")}"></label><label class="f"><span>שעה</span><input type="time" id="ptime" value="${esc(it.time||"")}"></label></div>
     <label class="f"><span>עיר / אזור</span><input type="text" id="pplace" value="${esc(it.place||"")}"></label>
     <label class="f"><span>על המקום</span><textarea id="ptext">${esc(it.text||"")}</textarea></label>
@@ -2547,6 +2577,19 @@ function planSheet(item){
     ${item?`<label class="switch"><input type="checkbox" id="pdone" ${it.done?"checked":""}> היינו כאן</label>`:""}
     ${actions(!item,"מחק")}`, root=>{
     mountLocation(root,it,loc);
+    const pick=pl=>{ root.querySelector("#ptitle").value=pl.name; if(pl.city||!root.querySelector("#pplace").value) root.querySelector("#pplace").value=pl.city||nearestPlace(pl.lat,pl.lng,40)?.[0]||"";
+      const ty=typeOfKind(pl.kind), r=root.querySelector(`input[name=ptype][value="${ty}"]`); if(r) r.checked=true;
+      loc.place({lat:pl.lat,lng:pl.lng}); root.querySelector("#psr").innerHTML=""; toast(`נבחר: ${pl.name}`,1600); };
+    const sug=mountPlaceSuggest(root.querySelector("#ppoi"),()=>root.querySelector("#pnone").checked?null:loc,pl=>{ pick({...pl,city:""}); });
+    loc.onChange=()=>sug.refresh(); sug.refresh();
+    const sq=root.querySelector("#psq"), sr=root.querySelector("#psr"); let st=null;
+    const runSearch=async()=>{ const q=sq.value.trim(); if(q.length<2){ sr.innerHTML=""; return; } sr.innerHTML=`<span class="muted">מחפש…</span>`;
+      const near=loc.lat!=null?{lat:loc.lat,lng:loc.lng}:(()=>{ const x=plansOf(S.items).find(p=>p.lat!=null); return x?{lat:x.lat,lng:x.lng}:null; })();
+      try{ const list=await searchPlacesOnline(q,near); if(sq.value.trim()!==q) return;
+        sr.innerHTML=list.length?list.map((p,i)=>`<button type="button" class="sres" data-i="${i}"><b>${esc(p.name)}</b><small>${esc(p.kind)}${p.addr?` · ${esc(p.addr)}`:""}</small></button>`).join(""):`<span class="muted">לא נמצא. נסה שם אחר, או בחר על המפה למטה.</span>`;
+        sr.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>pick(list[+b.dataset.i])); }
+      catch(e){ sr.innerHTML=`<span class="muted">החיפוש צריך חיבור לאינטרנט.</span>`; } };
+    sq.oninput=()=>{ clearTimeout(st); st=setTimeout(runSearch,600); }; sq.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); clearTimeout(st); runSearch(); } };
     const draw=()=>{ const src=newPhoto?newPhoto.url:assetSrc(photo); root.querySelector("#pph").innerHTML=src?`<div class="thumb" style="width:120px"><img src="${esc(src)}" alt=""><button type="button" id="pphrm" aria-label="הסר">×</button></div>`:""; const r=root.querySelector("#pphrm"); if(r) r.onclick=()=>{ photo=null; newPhoto=null; draw(); }; };
     draw(); const pf=root.querySelector("#pphf"); pf.onchange=()=>{ const f=pf.files[0]; if(f){ newPhoto={file:f,url:URL.createObjectURL(f)}; draw(); } pf.value=""; };
     root.querySelector("#scancel").onclick=closeSheet;

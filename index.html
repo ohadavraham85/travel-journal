@@ -110,7 +110,13 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .thero h1{font-weight:700;font-size:clamp(2rem,9vw,3.2rem);line-height:1.05;letter-spacing:-.02em;text-shadow:0 2px 16px #0006}
 .thero .desc{max-width:52ch;color:#fffffff0;font-size:1rem;font-weight:500}
 .stats{display:flex;gap:0;overflow-x:auto;scrollbar-width:none;margin-top:0;padding-block:16px;border-bottom:1px solid var(--line)}
-.stat{flex:1 0 auto;min-width:70px;padding:2px 10px;text-align:center;border-inline-start:1px solid var(--line)}
+.stat{flex:1 0 auto;min-width:70px;padding:2px 10px;text-align:center;border:0;border-inline-start:1px solid var(--line);background:none;font:inherit;color:inherit;cursor:pointer;display:grid;align-content:start}
+.stat small{font-size:.7rem;color:var(--accent);font-weight:600}
+.pbar{height:8px;border-radius:999px;background:var(--card2);overflow:hidden;margin-top:4px}.pbar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.ptable{display:grid;gap:4px}.phead,.prow{display:grid;grid-template-columns:52px 64px 1fr 1.3fr 52px;gap:6px;align-items:center;font-size:.85rem}
+.phead{color:var(--muted);font-weight:600;font-size:.75rem;padding:0 10px}
+.prow{border:0;background:var(--bg2);border-radius:10px;padding:8px 10px;text-align:start;font:inherit;font-size:.85rem;color:var(--ink)}
+.prow.today{box-shadow:0 0 0 2px var(--accent)}.prow b{color:var(--accent)}.prow svg{width:12px;height:12px;vertical-align:-1px}
 .stat:first-child{border-inline-start:0}
 .stat b{display:block;font-weight:700;font-size:1.45rem;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
 .stat span{font-size:.78rem;color:var(--muted);font-weight:500}
@@ -1117,8 +1123,11 @@ function showPop(p){
 function renderTripBody(){
   const t=currentTrip(); if(!t||!$("#panel")) return;
   const st=statsOf(t,S.items);
-  const stats=[[st.days||"–","ימים","#FFC74A"],[st.places,"מקומות","#3FD6CB"],[fmtKm(st.km||st.pkm),st.km?"ק״מ שעשינו":"ק״מ במסלול","#FF5A6E"],[st.countries.length,"מדינות","#9B87FF"],[st.photos,"תמונות","#62D98F"]];
-  $("#stats").innerHTML=stats.map(([v,l,c])=>`<div class="stat" style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("");
+  // Done / planned on each number; tapping one opens the breakdown.
+  const pr=tripProgress(t,S.items);
+  const stats=[["days",pr.daysSoFar?`${pr.daysSoFar}`:(st.days||"–"),"ימים",st.days?`מתוך ${st.days}`:""],["places",`${pr.visited}`,"מקומות",st.places?`מתוך ${st.places}`:""],["km",fmtKm(st.km||0),"ק״מ שעשינו",st.pkm?`מתוכנן ${fmtKm(st.pkm)}`:""],["countries",st.countries.length,"מדינות",""],["photos",st.photos,"תמונות",st.stops?`ב-${st.stops} עצירות`:""]];
+  $("#stats").innerHTML=stats.map(([k,v,l,sub])=>`<button class="stat" data-stat="${k}"><b>${v}</b><span>${l}</span>${sub?`<small>${esc(sub)}</small>`:""}</button>`).join("");
+  $("#stats").querySelectorAll("[data-stat]").forEach(b=>b.onclick=()=>statSheet(t,b.dataset.stat));
   $("#stamps").innerHTML=st.countries.map(c=>`<span class="stamp">${esc(c)}</span>`).join("");
   const dates=[...new Set(plansOf(S.items).concat(stopsOf(S.items)).filter(i=>i.lat!=null).concat(tracksOf(S.items)).map(i=>i.date).filter(Boolean))].sort();
   $("#daypills").innerHTML = dates.length>1 ? `<button aria-pressed="${!S.dayFilter}" data-df="">כל הימים</button>`+dates.map(d=>{ const n=t.start?dayDiff(t.start,d)+1:null; return `<button style="--c:${dayColor(t,d)}" aria-pressed="${S.dayFilter===d}" data-df="${d}">${n>0?`יום ${n}`:esc(fmtShort.format(parseD(d)))}</button>`; }).join("") : "";
@@ -1154,6 +1163,44 @@ function visitWhen(x){
   if(!best) return planned;
   if(Date.now()/1000-best<3600) return nowW;
   const d=new Date(best*1000); return {date:ymd(d),time:hhmm(d)};
+}
+// Planned versus done, overall and per day.
+function tripProgress(t,items){
+  const today=todayStr(), plans=plansOf(items), st=statsOf(t,items);
+  const daysTotal=st.days||0, daysSoFar=t.start?Math.max(0,Math.min(daysTotal||1e9,dayDiff(t.start,today)+1)):0;
+  const dates=[]; if(t.start&&t.end) for(let i=0;i<daysTotal;i++){ const d=parseD(t.start); d.setDate(d.getDate()+i); dates.push(ymd(d)); }
+  for(const x of [...plans,...stopsOf(items)]) if(x.date&&!dates.includes(x.date)) dates.push(x.date);
+  dates.sort();
+  const perDay=dates.map(d=>{ const pl=plans.filter(x=>x.date===d), withLoc=pl.filter(x=>x.lat!=null), stops=stopsOf(items).filter(x=>x.date===d);
+    let pkm=0; for(let i=1;i<withLoc.length;i++) pkm+=hav([withLoc[i-1].lng,withLoc[i-1].lat],[withLoc[i].lng,withLoc[i].lat]);
+    return {date:d,n:t.start?dayDiff(t.start,d)+1:null,plans:pl.length,visited:pl.filter(x=>x.done).length,pkm,km:dayRouteKm(items,d),photos:stops.reduce((a,s)=>a+(s.photos?.length||0),0),stops:stops.length,past:d<=today}; });
+  return {...st,daysTotal,daysSoFar,daysLeft:Math.max(0,daysTotal-daysSoFar),visited:plans.filter(x=>x.done).length,perDay};
+}
+function statSheet(t,key){
+  const pr=tripProgress(t,S.items), pct=(a,b)=>b?Math.round(a/b*100):0;
+  const bar=(a,b)=>`<div class="pbar"><i style="width:${Math.min(100,pct(a,b))}%"></i></div>`;
+  const head={days:"ימים",places:"מקומות מהתוכנית",km:"קילומטרים",countries:"מדינות",photos:"תמונות"}[key];
+  const top={
+    days:`<div class="isum"><span><b>${pr.daysSoFar}</b> ימים עברו מתוך <b>${pr.daysTotal}</b>${pr.daysLeft?` · נשארו <b>${pr.daysLeft}</b>`:""}</span>${bar(pr.daysSoFar,pr.daysTotal)}</div>`,
+    places:`<div class="isum"><span>ביקרתם ב-<b>${pr.visited}</b> מתוך <b>${pr.places}</b> מקומות בתוכנית</span>${bar(pr.visited,pr.places)}</div>`,
+    km:`<div class="isum"><span>עשיתם <b>${fmtKm(pr.km||0)}</b> ק״מ${pr.pkm?` · בתוכנית <b>${fmtKm(pr.pkm)}</b> ק״מ (בקו אווירי בין המקומות)`:""}</span>${pr.pkm?bar(pr.km||0,pr.pkm):""}<span class="muted">הק״מ שעשיתם כוללים גם את הטיסה, אם יש תמונות ממנה.</span></div>`,
+    countries:`<div class="isum"><span>${pr.countries.map(esc).join(" · ")||"עוד אין"}</span></div>`,
+    photos:`<div class="isum"><span><b>${pr.photos}</b> תמונות ב-<b>${pr.stops}</b> עצירות ביומן</span></div>`,
+  }[key];
+  const rows=pr.perDay.map(d=>`<button class="prow${d.date===todayStr()?" today":""}" data-pday="${esc(d.date)}"><b>${d.n>0?`יום ${d.n}`:"לפני"}</b><span class="muted">${esc(fmtShort.format(parseD(d.date)))}</span>
+    <span>${d.plans?`${d.visited}/${d.plans} מקומות`:"–"}</span><span>${d.km>=.1?fmtKm(d.km):"0"}${d.pkm>=.5?`/${fmtKm(d.pkm)}`:""} ק״מ</span><span>${d.photos} ${ico("cam")}</span></button>`).join("");
+  const goTo={days:"plan",places:"plan",km:"map",countries:"map",photos:"journal"}[key];
+  openSheet(`<h2>${head}</h2>${top}
+    <div class="ptable"><div class="phead"><span>יום</span><span></span><span>מקומות</span><span>ק״מ עשינו/בתוכנית</span><span>תמונות</span></div>${rows}</div>
+    <small class="muted">לחיצה על יום פותחת אותו.</small>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="sgo">${goTo==="map"?"למפה":goTo==="journal"?"ליומן":"לתוכנית"}</button><button class="btn ghost" id="sx">סגור</button></div></div>`, root=>{
+    root.querySelector("#sx").onclick=closeSheet;
+    root.querySelector("#sgo").onclick=()=>{ closeSheet(); if(goTo==="map"){ $(".mapbox").scrollIntoView({behavior:"smooth",block:"start"}); return; } S.tab=goTo; renderTripBody(); $("#tabs").scrollIntoView({behavior:"smooth",block:"start"}); };
+    root.querySelectorAll("[data-pday]").forEach(b=>b.onclick=()=>{ const d=b.dataset.pday; closeSheet();
+      if(key==="photos"){ S.tab="journal"; S.jopen=new Set([d]); S.jopenFor=t.id; renderTripBody(); setTimeout(()=>document.querySelector(`.tday[data-day="${d}"]`)?.scrollIntoView({behavior:"smooth",block:"start"}),150); }
+      else if(key==="km"||key==="countries"){ S.dayFilter=d; renderTripBody(); fitTrip(true); $(".mapbox").scrollIntoView({behavior:"smooth",block:"start"}); }
+      else { S.tab="plan"; renderTripBody(); setTimeout(()=>document.getElementById("day-"+d)?.scrollIntoView({behavior:"smooth",block:"start"}),150); } });
+  });
 }
 function renderPlan(p,t){
   const plans=plansOf(S.items), days=S.items.filter(i=>i.kind==="day");
@@ -1778,6 +1825,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [42,"המספרים בראש הטיול לחיצים: מתוכנן מול מה שעשיתם (ימים, מקומות, ק״מ, תמונות), עם פירוט לכל יום וקישור ליום עצמו."],
   [41,"היומן כציר זמן: כל יום נפתח ונסגר (או \"פתח הכל\" / \"כווץ הכל\"), תקציר ותמונות קטנות ליום סגור, ותמונות בגריד עם \"+עוד\"."],
   [40,"מספר הגרסה מופיע במסך הבית, וחלון \"מה חדש\" שנפתח אחרי כל עדכון."],
   [39,"התראה קופצת כשמתחילים לזוז וכשעוצרים (אפשר לכבות בהגדרות)."],

@@ -334,6 +334,11 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
+.powsel{display:grid;gap:6px}
+.powsel label{display:flex;gap:10px;align-items:flex-start;background:var(--bg2);border-radius:14px;padding:10px 12px;cursor:pointer;border:1.5px solid transparent}
+.powsel label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.powsel input{accent-color:var(--accent);margin-top:4px;flex:none}
+.powsel span{display:grid;gap:2px}.powsel small{color:var(--muted);line-height:1.4}
 .livebar{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;border:0;border-radius:14px;padding:11px 14px;background:var(--olive);color:#fff;font:inherit;text-align:start}
 .livebar span{flex:1;min-width:0;display:grid;line-height:1.3}
 .livebar small{font-size:.8rem;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -955,7 +960,7 @@ function homeHTML(){
   const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button><button class="lnk" data-settings>${ico("gear")}הגדרות</button>`:""}</div>`;
   const feat=upcoming[0];
   const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
-  const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${Track.running?"מעקב פעיל":"המעקב נעצר – לחץ להמשך"}${Track.kmToday>=.1?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</b><small>${esc(lt.name)}</small></span>${ico("back")}</button>` : "";
+  const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${Track.running?(Track.still?"מעקב פעיל · חוסך סוללה":"מעקב פעיל"):"המעקב נעצר – לחץ להמשך"}${Track.kmToday>=.1?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</b><small>${esc(lt.name)}</small></span>${ico("back")}</button>` : "";
   let html=top+apkBanner+live+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
   if(feat){
@@ -1565,10 +1570,16 @@ function settingsSheet(){
       <div class="f"><span>גיבוי</span><div class="isum"><span>${when?`גיבוי אחרון: <b>${esc(when)}</b> · ${last.trips} טיולים · ${fmtKm((last.bytes||0)/1048576)} MB`:"עוד לא נשמר גיבוי"}</span><span class="muted">נשמר לבד פעם ביום בתיקייה Documents/TravelJournal, ונשאר גם אם מוחקים את האפליקציה.</span>
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
       <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
+      <div class="f"><span>סוללה בזמן מעקב</span><div class="powsel" id="spow">
+        <label><input type="radio" name="pow" value="precise"><span><b>מדויק</b><small>GPS כל הזמן. מסלול הכי מפורט, הכי הרבה סוללה.</small></span></label>
+        <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים. כשעומדים במקום 5 דקות הוא נכבה, ונדלק לבד כשממשיכים.</small></span></label>
+        <label><input type="radio" name="pow" value="saver"><span><b>חסכוני מאוד</b><small>נקודה בערך כל 45 שניות בתנועה, ובדיקה פעם ב-10 דקות במנוחה. מסלול פחות מדויק.</small></span></label>
+      </div></div>
       <div class="f"><span>עדכונים</span><label class="switch"><input type="checkbox" id="sprev" ${CHANNEL==="preview"?"checked":""}> <span><b>גרסאות בדיקה</b><br><span class="muted">שינויים חדשים מגיעים אליך לפני שהם משוחררים, באותה אפליקציה ועם אותם טיולים. אפשר לכבות מתי שרוצים.</span></span></label>
         <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
       <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
       root.querySelector("#sclose").onclick=closeSheet;
+      const pw=Track.power||"balanced"; root.querySelectorAll('[name="pow"]').forEach(r=>{ r.checked=r.value===pw; r.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setPower",{mode:r.value})); toast(r.value==="precise"?"מצב מדויק":r.value==="saver"?"מצב חסכוני מאוד":"מצב מאוזן"); }catch(e){ toast("לא הצלחתי לשנות – צריך את הגרסה החדשה של האפליקציה"); } }; });
       const sa=root.querySelector("#sauto"); Store.getMeta("autoTrack").then(v=>{ sa.checked=v!==false; }).catch(()=>{ sa.checked=true; });
       sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ await Store.putMeta("autoStopped",null); autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };
       const bk=root.querySelector("#sbak"); bk.onclick=async()=>{ bk.disabled=true; bk.textContent="מגבה…"; await backupAll({quiet:false}); closeSheet(); };
@@ -1628,7 +1639,7 @@ const listen = (event,fn) => window.Capacitor.nativeCallback("Tracker","addListe
 async function syncTrackState(s){
   s = s || await nat("Tracker","status").catch(()=>null); if(!s) return;
   if(Track.on && !s.on) Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped from the notification: don't restart today
-  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0});
+  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0, still:!!s.still, power:s.power||"balanced"});
   refreshTrackUI();
 }
 async function ingestTrack(){

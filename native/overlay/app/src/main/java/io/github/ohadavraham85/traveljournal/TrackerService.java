@@ -66,6 +66,12 @@ public class TrackerService extends Service {
 
     static volatile Listener listener;
     static volatile boolean running;
+    /** The running service, so a new battery setting applies at once. */
+    static volatile TrackerService instance;
+    /** True while standing still: GPS is off, a cheap network location is checked every few minutes instead. */
+    static volatile boolean still;
+
+    static final long STILL_AFTER_SEC = 5 * 60;
 
     private FusedLocationProviderClient fused;
     private LocationCallback callback;
@@ -76,7 +82,12 @@ public class TrackerService extends Service {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            checkDwell(System.currentTimeMillis() / 1000);
+            long now = System.currentTimeMillis() / 1000;
+            checkDwell(now);
+            // No real movement for 5 minutes (still inside the stay radius): stop the GPS until we move again.
+            if (!still && !"precise".equals(power()) && prefs.contains("anchorT") && now - prefs.getLong("anchorT", now) >= STILL_AFTER_SEC) {
+                setStill(true);
+            }
             handler.postDelayed(this, 60_000);
         }
     };
@@ -132,6 +143,8 @@ public class TrackerService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        instance = this;
+        still = false;
         requestUpdates();
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, 60_000);
@@ -141,12 +154,62 @@ public class TrackerService extends Service {
         return START_STICKY;
     }
 
+    String power() {
+        return prefs.getString("power", "balanced");
+    }
+
+    /**
+     * Battery modes. Moving: GPS (more often for "precise", batched for the others so the phone wakes less).
+     * Standing still: "balanced" asks the network (cell/Wi-Fi, no GPS) every 3 minutes, "saver" every 10.
+     */
+    private LocationRequest request() {
+        String p = power();
+        if (still) {
+            boolean saver = "saver".equals(p);
+            return new LocationRequest.Builder(saver ? Priority.PRIORITY_LOW_POWER : Priority.PRIORITY_BALANCED_POWER_ACCURACY, saver ? 600_000 : 180_000)
+                .setMinUpdateIntervalMillis(60_000)
+                .build();
+        }
+        if ("precise".equals(p)) {
+            return new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000)
+                .setMinUpdateIntervalMillis(5_000).setMinUpdateDistanceMeters(10f).build();
+        }
+        boolean saver = "saver".equals(p);
+        return new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, saver ? 45_000 : 20_000)
+            .setMinUpdateIntervalMillis(saver ? 20_000 : 10_000)
+            .setMinUpdateDistanceMeters(saver ? 30f : 15f)
+            .setMaxUpdateDelayMillis(saver ? 180_000 : 60_000)
+            .build();
+    }
+
+    void setStill(boolean s) {
+        if (still == s) return;
+        still = s;
+        if (callback != null) {
+            fused.removeLocationUpdates(callback);
+            callback = null;
+        }
+        requestUpdates();
+        try {
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTIF_TRACK, buildTrackingNotification());
+        } catch (Exception ignored) {}
+        Listener l = listener;
+        if (l != null) l.onState();
+    }
+
+    /** A new battery setting: rebuild the location request. */
+    void applyPower() {
+        if ("precise".equals(power()) && still) { setStill(false); return; }
+        if (callback != null) {
+            fused.removeLocationUpdates(callback);
+            callback = null;
+        }
+        requestUpdates();
+    }
+
     private void requestUpdates() {
         if (callback != null) return;
-        LocationRequest req = new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 20_000)
-            .setMinUpdateIntervalMillis(10_000)
-            .setMinUpdateDistanceMeters(15f)
-            .build();
+        LocationRequest req = request();
         callback = new LocationCallback() {
             @Override
             public void onLocationResult(LocationResult result) {
@@ -164,6 +227,8 @@ public class TrackerService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        instance = null;
+        still = false;
         if (callback != null) fused.removeLocationUpdates(callback);
         callback = null;
         handler.removeCallbacks(tick);
@@ -190,6 +255,15 @@ public class TrackerService extends Service {
     }
 
     private void onLocation(Location loc) {
+        // While still, a rough network fix only tells whether we've left: clearly outside the stay radius → GPS again.
+        if (still) {
+            if (prefs.contains("anchorT")) {
+                double aLng = Double.longBitsToDouble(prefs.getLong("anchorLng", 0)), aLat = Double.longBitsToDouble(prefs.getLong("anchorLat", 0));
+                double acc = loc.hasAccuracy() ? loc.getAccuracy() / 1000.0 : 0.2;
+                if (km(aLng, aLat, loc.getLongitude(), loc.getLatitude()) > Math.max(0.25, acc * 2)) setStill(false);
+            } else setStill(false);
+            return;
+        }
         if (loc.hasAccuracy() && loc.getAccuracy() > MAX_ACCURACY_M) return;
         if (Build.VERSION.SDK_INT >= 31 ? loc.isMock() : loc.isFromMockProvider()) return;
         double lng = Math.round(loc.getLongitude() * 1e6) / 1e6, lat = Math.round(loc.getLatitude() * 1e6) / 1e6;
@@ -359,7 +433,9 @@ public class TrackerService extends Service {
 
     private Notification buildTrackingNotification() {
         float kmToday = day(System.currentTimeMillis() / 1000).equals(prefs.getString("kmDay", "")) ? prefs.getFloat("kmToday", 0f) : 0f;
-        String text = String.format(Locale.US, "היום: %.1f ק״מ · ממשיך גם כשהמסך כבוי", kmToday);
+        String text = still
+            ? String.format(Locale.US, "היום: %.1f ק״מ · עומדים במקום – חוסך סוללה", kmToday)
+            : String.format(Locale.US, "היום: %.1f ק״מ · ממשיך גם כשהמסך כבוי", kmToday);
         PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, TrackerService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_TRACK) : new Notification.Builder(this);
         b.setSmallIcon(icon(this))

@@ -130,6 +130,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .gmk{position:relative;cursor:pointer}
 .gmk .mtip{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;display:none}
 .map.showlabels .gmk .mtip{display:block}
+.medot{width:22px;height:22px;border-radius:50%;background:#2F7BE5;border:3px solid #fff;box-shadow:0 1px 6px #0006;position:relative}
+.medot i{position:absolute;inset:-12px;border-radius:50%;background:#2f7be533}
+@media (prefers-reduced-motion:no-preference){.medot i{animation:mepulse 2s ease-out infinite}@keyframes mepulse{0%{transform:scale(.5);opacity:1}100%{transform:scale(1.4);opacity:0}}}
 .gmk .mkcnt{position:absolute;top:-6px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--accent);color:#fff;font:700 12px var(--f-body);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px #0004}
 .mkph{width:42px;height:42px;border-radius:50%;border:3px solid #fff;overflow:hidden;background:var(--accent);box-shadow:0 2px 8px #0005}
 .mkph img{width:100%;height:100%;object-fit:cover;display:block}
@@ -174,6 +177,10 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .dhead .dn{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .dhead .dn b{font-weight:700;font-size:1.35rem;line-height:1;color:var(--c)}
 .dhead .dn span{font-weight:500;font-size:.9rem;color:var(--muted)}
+.dhead .dn .todaytag{background:var(--accent);color:#fff;border-radius:999px;padding:1px 10px;font-weight:700;font-size:.8rem}
+.dhead .dn .dprog{margin-inline-start:auto;color:var(--olive);font-weight:700}
+.dhead .dn .dprog.all{background:var(--olive);color:#fff;border-radius:999px;padding:1px 9px}
+.day.today{box-shadow:0 0 0 2px var(--accent),var(--shadow-lg)}
 .dhead h3{font-weight:700;font-size:1.15rem}
 .dhead p{margin:2px 0 0;font-size:.95rem;color:var(--muted);max-width:62ch}
 .dbody{padding:6px 14px 14px;display:grid;gap:10px}
@@ -327,6 +334,11 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
+.livebar{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;border:0;border-radius:14px;padding:11px 14px;background:var(--olive);color:#fff;font:inherit;text-align:start}
+.livebar span{flex:1;min-width:0}
+.livebar svg{width:18px;height:18px;transform:scaleX(-1)}
+.livebar .dot{width:9px;height:9px;border-radius:50%;background:#fff;flex:none}
+@media (prefers-reduced-motion:no-preference){.livebar .dot{animation:trkblink 1.6s ease-in-out infinite}}
 .trkday{display:flex;align-items:center;gap:10px;background:var(--bg2);border-radius:12px;padding:8px 12px}
 .trkday span:first-child{flex:1;min-width:0}
 .trkday .lnk{padding:4px 10px}
@@ -590,6 +602,51 @@ class LeafMap {
    street map (CARTO), switched with the layers button. Country shapes lie under the tiles, so with no connection
    the route, places and photos still show on the globe. Same interface as LeafMap/SvgMap. */
 const MAP_MODE_KEY="tj-map-mode";
+/* Map tiles go through the "tj" protocol: every tile seen once is kept on the phone (Cache Storage), so places you
+   looked at, and trips downloaded with "מפות בלי אינטרנט", show without a connection. */
+const TILE_CACHE="tj-tiles-v1";
+const TILE_PFX = (window.maplibregl && window.caches) ? "tj://" : "https://";
+if(window.maplibregl && window.caches) maplibregl.addProtocol("tj", async (params, abort) => {
+  const url="https://"+params.url.slice(5), c=await caches.open(TILE_CACHE);
+  try{
+    let r=await c.match(url);
+    if(!r){ r=await fetch(url,{signal:abort?.signal}); if(r.ok) c.put(url,r.clone()).catch(()=>{}); }
+    if(r.ok) return {data:await r.arrayBuffer()};
+  }catch(e){}
+  // No connection and not saved: an empty tile, so the country shapes underneath show through.
+  return {data:EMPTY_TILE.slice(0)};
+});
+const EMPTY_TILE=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0)).buffer;
+const tileXY=(lng,lat,z)=>{ const n=2**z, r=lat*Math.PI/180; return [Math.floor((lng+180)/360*n), Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]; };
+function tileUrls(x,y,z){ return [
+  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`,
+  `https://${"abcd"[(x+y)%4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}@2x.png`]; }
+// The trip's area for offline use: the whole region down to town level, and street level around every place and stop.
+function tripTileList(items){
+  const pts=[]; for(const p of [...plansOf(items),...stopsOf(items)]) if(p.lat!=null) pts.push([p.lng,p.lat]);
+  for(const t of tracksOf(items)) for(let i=0;i<t.pts.length;i+=25) pts.push(t.pts[i]);
+  if(!pts.length) return [];
+  const set=new Set(), add=(x,y,z)=>set.add(`${z}/${x}/${y}`);
+  const lo=pts.map(p=>p[0]), la=pts.map(p=>p[1]), w=Math.min(...lo)-.3, e=Math.max(...lo)+.3, so=Math.min(...la)-.2, no=Math.max(...la)+.2;
+  for(let z=3;z<=10;z++){ const [x0,y0]=tileXY(w,no,z), [x1,y1]=tileXY(e,so,z); for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) add(x,y,z); }
+  for(const z of [11,12,13,14,15]){ const r=z<=12?.06:z===13?.03:.015;
+    for(const p of pts){ const [x0,y0]=tileXY(p[0]-r*1.5,p[1]+r,z), [x1,y1]=tileXY(p[0]+r*1.5,p[1]-r,z); for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) add(x,y,z); } }
+  return [...set].map(k=>k.split("/").map(Number));
+}
+async function downloadTripMaps(tripId,onProgress=()=>{}){
+  if(!window.caches) throw new Error("nocache");
+  const items=S.itemsFor===tripId?S.items:(await Store.items(tripId)).filter(i=>!i.deleted);
+  const tiles=tripTileList(items).slice(0,3000), c=await caches.open(TILE_CACHE), urls=tiles.flatMap(([z,x,y])=>tileUrls(x,y,z));
+  let done=0, failed=0, i=0;
+  const worker=async()=>{ while(i<urls.length){ const u=urls[i++];
+    try{ if(!(await c.match(u))){ const r=await fetch(u); if(r.ok) await c.put(u,r); else failed++; } }catch(e){ failed++; if(!navigator.onLine) throw e; }
+    done++; if(done%20===0) onProgress(done,urls.length); } };
+  await Promise.all(Array.from({length:6},worker));
+  onProgress(done,urls.length);
+  await Store.putMeta("maps:"+tripId,{at:Date.now(),tiles:urls.length,failed});
+  return {count:urls.length,failed};
+}
 const mapMode=()=>{ try{ return localStorage.getItem(MAP_MODE_KEY)||"sat"; }catch(e){ return "sat"; } };
 const ROUTE_C="#E07020";
 function globeStyle(mode){
@@ -598,10 +655,10 @@ function globeStyle(mode){
     sky:{"atmosphere-blend":["interpolate",["linear"],["zoom"],0,1,5,1,7,0]},
     sources:{
       land:{type:"geojson",data:{type:"FeatureCollection",features:COUNTRIES}},
-      sat:{type:"raster",tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19,
+      sat:{type:"raster",tiles:[TILE_PFX+"server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19,
         attribution:'Imagery © <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics'},
-      satlabels:{type:"raster",tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19},
-      streets:{type:"raster",tiles:["a","b","c","d"].map(s=>`https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`),tileSize:256,maxzoom:19,
+      satlabels:{type:"raster",tiles:[TILE_PFX+"server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19},
+      streets:{type:"raster",tiles:["a","b","c","d"].map(s=>`${TILE_PFX}${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`),tileSize:256,maxzoom:19,
         attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'},
     },
     layers:[
@@ -637,7 +694,8 @@ class GlobeMap {
     m.addLayer({id:"planlines",type:"line",source:"planlines",layout:{"line-cap":"round"},paint:{"line-color":["get","c"],"line-width":3,"line-dasharray":[.1,2.6],"line-opacity":.95}});
     m.addLayer({id:"route-case",type:"line",source:"route",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#fff","line-width":8,"line-opacity":.9}});
     m.addLayer({id:"route",type:"line",source:"route",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":ROUTE_C,"line-width":4.5}});
-    m.addLayer({id:"plans",type:"circle",source:"plans",paint:{"circle-radius":7,"circle-color":["get","c"],"circle-stroke-color":"#fff","circle-stroke-width":2.5}});
+    // Planned places: filled once visited, hollow ("still to do") until then.
+    m.addLayer({id:"plans",type:"circle",source:"plans",paint:{"circle-radius":7,"circle-color":["case",["get","v"],["get","c"],"#ffffff"],"circle-stroke-color":["case",["get","v"],"#ffffff",["get","c"]],"circle-stroke-width":3}});
   }
   setMode(mode){ try{ localStorage.setItem(MAP_MODE_KEY,mode); }catch(e){}
     this.later(()=>{ for(const id of ["streets"]) this.m.setLayoutProperty(id,"visibility",mode==="map"?"visible":"none");
@@ -650,7 +708,7 @@ class GlobeMap {
     m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
     const segs=routeSegments(this.tracks,this.stops).map(seg=>seg.map(p=>[p[0],p[1]]));
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
-    m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date)},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
+    m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date),v:!!p.done},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
     this.placeMarkers();
   }
   // Journal stops as photo markers. Stops that would overlap on screen join one marker with a count; tapping it zooms in.
@@ -676,6 +734,8 @@ class GlobeMap {
     this.labels();
   }
   labels(){ this.host.classList.toggle("showlabels",this.m.getZoom()>=13); }
+  // "You are here": a blue dot, like navigation apps.
+  setMe(pos){ if(!pos) return; if(!this.me){ const el=document.createElement("div"); el.className="medot"; el.innerHTML="<i></i>"; this.me=new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([pos.lng,pos.lat]).addTo(this.m); } else this.me.setLngLat([pos.lng,pos.lat]); this.mePos=pos; }
   center(){ const c=this.m.getCenter().wrap(); return {lng:c.lng,lat:c.lat}; }
   centerOn(c,k,animate=true){ const z=Math.max(1,zoomOfK(this.host.clientWidth,k||900)-1);
     this.later(()=>animate?this.m.flyTo({center:[c.lng,c.lat],zoom:z,duration:900,essential:true}):this.m.jumpTo({center:[c.lng,c.lat],zoom:z})); }
@@ -686,7 +746,7 @@ class GlobeMap {
     const pad=opt.pad||40;
     this.later(()=>this.m.fitBounds([[w,s],[e,n]],{padding:{top:opt.padTop||60,bottom:pad,left:pad,right:pad},maxZoom:15,duration:opt.animate===false?0:900}));
   }
-  destroy(){ this.ro.disconnect(); for(const mk of this.markers) mk.remove(); this.m.remove(); this.host.innerHTML=""; this.host.classList.remove("globe","showlabels"); }
+  destroy(){ this.ro.disconnect(); for(const mk of this.markers) mk.remove(); if(this.me) this.me.remove(); this.m.remove(); this.host.innerHTML=""; this.host.classList.remove("globe","showlabels"); }
 }
 function webglOK(){ try{ const c=document.createElement("canvas"); return !!(c.getContext("webgl2")||c.getContext("webgl")); }catch(e){ return false; } }
 // The globe needs WebGL; the libraries come from a CDN on the web, so each map falls back to the next if missing.
@@ -738,12 +798,26 @@ async function loadTrips(){
   await ensureUrls(all.flatMap(refsOf));
   S.trips=new Map(all.map(t=>[t.id,t]));
 }
+// A planned place counts as visited ("היינו") once the route — GPS or a journal stop — passed within ~200 m of it.
+async function autoVisit(tripId){
+  const items=S.itemsFor===tripId?S.items:(await Store.items(tripId)).filter(i=>!i.deleted);
+  const todo=plansOf(items).filter(p=>!p.done&&p.lat!=null); if(!todo.length) return 0;
+  const pts=[]; for(const t of tracksOf(items)) for(let i=0;i<t.pts.length;i+=2) pts.push(t.pts[i]);
+  for(const s of stopsOf(items)) if(s.lat!=null) pts.push([s.lng,s.lat]);
+  if(!pts.length) return 0;
+  const now=Date.now(), hit=todo.filter(p=>pts.some(q=>Math.abs(q[1]-p.lat)<.01&&hav(q,[p.lng,p.lat])<=.2));
+  if(!hit.length) return 0;
+  await Store.putItems(tripId,hit.map(p=>{ const c={...p,done:true,autoDone:true,updatedAt:now}; delete c.tripId; delete c._n; return c; }));
+  const t=S.trips.get(tripId); if(t) await touchTrip(t);
+  return hit.length;
+}
 async function loadItems(){
   const id=S.itemsFor; if(!id) return;
   const list=(await Store.items(id)).filter(i=>!i.deleted);
   await ensureUrls(list.flatMap(refsOf));
   if(S.itemsFor!==id) return;
   S.items=list; S.itemsLoaded=true;
+  if(!S.visiting){ S.visiting=true; autoVisit(id).then(n=>{ S.visiting=false; if(n&&S.itemsFor===id){ toast(n===1?"סימנתי מקום אחד מהתוכנית כ\"היינו\" ✓":`סימנתי ${n} מקומות מהתוכנית כ"היינו" ✓`); loadItems(); } }).catch(()=>{ S.visiting=false; }); }
   if(S.view.name==="trip") renderTripBody();
 }
 
@@ -751,10 +825,10 @@ async function boot(){
   try{ await Promise.all([IDB.open(), loadGeo()]); }
   catch(e){ $("#app").innerHTML=`<div class="wrap"><div class="empty" style="margin-top:60px"><h3>היומן לא נפתח</h3>הדפדפן לא מאפשר לשמור נתונים. אם זה חלון גלישה בסתר – פתח את האפליקציה בחלון רגיל.</div></div>`; return; }
   try{ await navigator.storage?.persist?.(); }catch(e){}
-  await loadTrips();
+  await loadTrips(); await loadRoads();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking(); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000);
+  resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000);
     Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
     // Opened empty (new install) but a backup exists on the phone: offer to bring everything back.
     if(!S.trips.size) nat("Filesystem","stat",{path:BACKUP_FILE,directory:"DOCUMENTS"}).then(()=>{ if(!S.trips.size&&!$("#scrim")) restoreSheet(); }).catch(()=>{}); }
@@ -765,9 +839,9 @@ function route(){
   if(m) openTrip(m[1]); else { closeItems(); S.view={name:"home"}; render(); scrollTo(0,0); }
 }
 function go(name, id){ const h = name==="trip" ? `#t-${id}` : ""; if(location.hash!==h){ if(h) location.hash=h; else { history.replaceState(null,"",location.pathname+location.search); route(); } } else route(); }
-function closeItems(){ S.items=[]; S.itemsFor=null; if(S.map){ S.map.destroy(); S.map=null; } }
+function closeItems(){ S.items=[]; S.itemsFor=null; stopMeWatch(); if(S.map){ S.map.destroy(); S.map=null; } }
 function openTrip(id){
-  if(S.itemsFor!==id){ closeItems(); S.itemsFor=id; S.itemsLoaded=false; S.fitted=false; S.dayFilter=null; S.open=new Set(); S.tab="plan"; loadItems(); scrollTo(0,0); }
+  if(S.itemsFor!==id){ setTimeout(()=>autoSyncDrive(S.trips.get(id)),2500); closeItems(); S.itemsFor=id; S.scrolledToday=false; S.itemsLoaded=false; S.fitted=false; S.dayFilter=null; S.open=new Set(); S.tab="plan"; loadItems(); scrollTo(0,0); }
   S.view={name:"trip",id}; render();
 }
 
@@ -781,7 +855,8 @@ const tracksOf = items => items.filter(i=>i.kind==="track"&&i.pts?.length>1).sor
    (over 3 km away within 10 minutes) is dropped. Two GPS points more than 3 hours apart (a flight, phone off)
    aren't joined by a straight line — unless stops lie between them, which then draw the way. */
 function stopTs(s){ if(!s.date) return null; const d=parseD(s.date); const [h,m]=(s.time||"12:00").split(":").map(Number); d.setHours(h||0,m||0,0,0); return Math.round(d.getTime()/1000); }
-function routeSegments(tracks, stops){
+function routeSegments(tracks, stops){ return withRoads(routeSegmentsRaw(tracks,stops)); }
+function routeSegmentsRaw(tracks, stops){
   const st=[]; for(const s of stops){ if(s.lat==null) continue; const t=stopTs(s); if(t!=null) st.push([s.lng,s.lat,t,1]); }
   const gps=[]; for(const tr of tracks) for(const p of tr.pts) gps.push([p[0],p[1],p[2],0]);
   const ok=gps.filter(p=>!st.some(q=>Math.abs(q[2]-p[2])<=600 && hav(q,p)>3));
@@ -795,6 +870,51 @@ function routeSegments(tracks, stops){
   const loose=stops.filter(s=>s.lat!=null&&stopTs(s)==null).map(s=>[s.lng,s.lat,0,1]); if(loose.length>1) segs.push(loose);
   return segs;
 }
+/* ---------- Roads ----------
+   Between two points of the route with no GPS in between (stop to stop, or a gap in the track), the line follows the
+   real road: a route from OpenStreetMap (OSRM on the FOSSGIS servers, no key). Each piece is fetched once and kept
+   on the phone, so the map and the kilometres stay right offline. A leg that looks like a flight isn't routed. */
+const ROADS=new Map(); let roadQueue=[], roadBusy=false, roadRedraw=null;
+const roadKey=(a,b)=>`${a[0].toFixed(4)},${a[1].toFixed(4)};${b[0].toFixed(4)},${b[1].toFixed(4)}`;
+async function loadRoads(){ try{ const all=await IDB.run("meta","readonly",st=>st.getAll()); for(const r of all||[]) if(String(r.k).startsWith("road:")) ROADS.set(r.k.slice(5),r.v); }catch(e){} }
+function needsRoad(a,b){
+  if(!a[3]&&!b[3]&&b[2]-a[2]<=300) return false;                 // dense GPS already follows the road
+  const km=hav(a,b); if(km<.3||km>900) return false;
+  const hrs=(b[2]-a[2])/3600; if(a[2]&&b[2]&&hrs>0&&km/hrs>200) return false;   // a flight
+  return true;
+}
+function withRoads(segs){
+  const missing=[];
+  const out=segs.map(seg=>{ const r=[];
+    for(let i=0;i<seg.length;i++){ const a=seg[i], b=seg[i+1]; r.push(a); if(!b||!needsRoad(a,b)) continue;
+      const k=roadKey(a,b), road=ROADS.get(k);
+      if(road===undefined){ missing.push([a,b,k]); continue; }
+      if(Array.isArray(road)) for(let j=1;j<road.length-1;j++) r.push([road[j][0],road[j][1],null,2]); }
+    return r; });
+  if(missing.length&&NATIVE_OR_ONLINE()) queueRoads(missing);
+  return out;
+}
+const NATIVE_OR_ONLINE=()=>navigator.onLine!==false;
+function queueRoads(list){ for(const x of list) if(!roadQueue.some(q=>q[2]===x[2])) roadQueue.push(x); if(!roadBusy) runRoads(); }
+async function runRoads(){
+  roadBusy=true; let got=0;
+  while(roadQueue.length){
+    const [a,b,k]=roadQueue.shift(); if(ROADS.has(k)) continue;
+    const km=hav(a,b), prof=km<3?"foot":"car";
+    try{
+      const res=await fetch(`https://routing.openstreetmap.de/routed-${prof}/route/v1/driving/${a[0]},${a[1]};${b[0]},${b[1]}?overview=full&geometries=geojson`);
+      if(!res.ok) throw new Error("http "+res.status);
+      const j=await res.json(), rt=j.routes?.[0];
+      // A detour far longer than the straight line means the two points weren't really joined by road.
+      const val = rt && rt.distance/1000 <= km*3+5 ? rt.geometry.coordinates.map(c=>[+c[0].toFixed(5),+c[1].toFixed(5)]) : "x";
+      ROADS.set(k,val); Store.putMeta("road:"+k,val).catch(()=>{}); got++;
+    }catch(e){ if(!navigator.onLine) { roadQueue=[]; break; } await new Promise(r=>setTimeout(r,3000)); }
+    await new Promise(r=>setTimeout(r,1100));            // the public server asks for at most one request a second
+    if(got&&got%5===0) redrawRoads();
+  }
+  roadBusy=false; if(got) redrawRoads();
+}
+function redrawRoads(){ clearTimeout(roadRedraw); roadRedraw=setTimeout(()=>{ if(S.view.name==="trip") renderTripBody(); },300); }
 const segKm = segs => segs.reduce((n,seg)=>{ for(let i=1;i<seg.length;i++) n+=hav(seg[i-1],seg[i]); return n; },0);
 function dayRouteKm(items,date){ return segKm(routeSegments(tracksOf(items).filter(t=>t.date===date), stopsOf(items).filter(s=>s.date===date))); }
 function trackKm(pts){ let km=0; for(let i=1;i<pts.length;i++) if(pts[i][2]-pts[i-1][2]<=10800) km+=hav(pts[i-1],pts[i]); return km; }
@@ -832,7 +952,9 @@ function homeHTML(){
   const apkBanner = S.apkUpdate ? `<a class="isum" href="${APK_URL}" style="margin-top:12px;text-decoration:none;color:var(--ink)"><b>${ico("down")} יש גרסה חדשה של האפליקציה</b><span class="muted">העדכון הזה צריך התקנה (פעם אחת). לחץ כדי להוריד, ואז "עדכן". הנתונים נשמרים.</span></a>` : "";
   const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button><button class="lnk" data-settings>${ico("gear")}הגדרות</button>`:""}</div>`;
   const feat=upcoming[0];
-  let html=top+apkBanner+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
+  const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
+  const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${esc(lt.name)}</b> · ${Track.running?"המעקב רושם את המסלול":"המעקב נעצר – לחץ להמשך"}${Track.kmToday?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</span>${ico("back")}</button>` : "";
+  let html=top+apkBanner+live+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
   if(feat){
     const inDays = feat.start ? dayDiff(today,feat.start) : null;
@@ -862,13 +984,16 @@ function renderTrip(){
    <div class="wrap">
     <div class="stats" id="stats"></div>
     <div class="stamps" id="stamps"></div>
-    <div class="mapbox"><div id="map"></div><div class="daypills" id="daypills"></div><div class="maptools"><button class="iconbtn glass" id="mfit" aria-label="הצג את כל המסלול">${ico("fit")}</button><button class="iconbtn glass" id="mlayer" aria-label="לוויין או מפה" hidden>${ico("layers")}</button></div><div id="mpop"></div></div>
+    <div class="mapbox"><div id="map"></div><div class="daypills" id="daypills"></div><div class="maptools"><button class="iconbtn glass" id="mfit" aria-label="הצג את כל המסלול">${ico("fit")}</button><button class="iconbtn glass" id="mlayer" aria-label="לוויין או מפה" hidden>${ico("layers")}</button><button class="iconbtn glass" id="mme" aria-label="איפה אני" hidden>${ico("here")}</button></div><div id="mpop"></div></div>
     <div class="tabs glass" role="tablist" id="tabs"></div>
     <div class="panel" id="panel"></div></div>
    <button class="btn fab" id="fab" hidden></button>`;
   S.map=new TripMap($("#map"),{onMarker:showPop, onBlank:()=>{ $("#mpop").innerHTML=""; }});
+  if(S.me&&S.map.setMe) S.map.setMe(S.me);
   const ml=$("#mlayer"); if(S.map.setMode){ ml.hidden=false; const lbl=()=>ml.title=mapMode()==="sat"?"עבור למפת רחובות":"עבור לתצלום לוויין"; lbl();
     ml.onclick=()=>{ const m=mapMode()==="sat"?"map":"sat"; S.map.setMode(m); lbl(); toast(m==="sat"?"תצלום לוויין":"מפת רחובות",1400); }; }
+  const me=$("#mme"); if(S.map.setMe){ me.hidden=false; startMeWatch(false);
+    me.onclick=()=>{ startMeWatch(true); if(S.me) S.map.centerOn(S.me,60000,true); else toast("מחפש את המיקום שלך…"); }; }
   $("#mfit").onclick=()=>{ S.dayFilter=null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); };
   renderTripHead(); renderTripBody();
 }
@@ -885,6 +1010,18 @@ function renderTripHead(){
 function planPoints(){ return plansOf(S.items).filter(i=>i.lat!=null && (!S.dayFilter || i.date===S.dayFilter)); }
 function stopPoints(){ return stopsOf(S.items).filter(s=>s.lat!=null && (!S.dayFilter || s.date===S.dayFilter)); }
 function trackList(){ return tracksOf(S.items).filter(t=>!S.dayFilter || t.date===S.dayFilter); }
+// Where am I: the phone's position while the trip page is open (and the tracker's last point as a first guess).
+function startMeWatch(ask){
+  if(S.meWatch!=null||!navigator.geolocation) return;
+  const go_=()=>{ S.meWatch=navigator.geolocation.watchPosition(p=>{ S.me={lng:p.coords.longitude,lat:p.coords.latitude}; if(S.map?.setMe) S.map.setMe(S.me); if(S.meFollow){ S.meFollow=false; S.map.centerOn(S.me,60000,true); } },
+    e=>{ if(ask&&e.code===1) toast("אין הרשאת מיקום לאפליקציה"); S.meWatch=null; },{enableHighAccuracy:true,maximumAge:15000,timeout:30000}); };
+  if(ask){ S.meFollow=!S.me; go_(); return; }
+  // Without a tap, only when location is already allowed (no surprise permission prompt).
+  if(NATIVE) nat("Tracker","perms").then(p=>{ if(p?.granted) go_(); }).catch(()=>{});
+  else navigator.permissions?.query({name:"geolocation"}).then(r=>{ if(r.state==="granted") go_(); }).catch(()=>{});
+}
+function stopMeWatch(){ if(S.meWatch!=null){ navigator.geolocation.clearWatch(S.meWatch); S.meWatch=null; } }
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopMeWatch(); else if(S.view.name==="trip"&&S.map?.setMe) startMeWatch(false); });
 function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]).concat(sampleTrack(trackList(),10)); S.map.fit(pts,{animate,padTop:64}); }
 function showPop(p){
   const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#B8531A" : dayColor(t,p.date);
@@ -928,8 +1065,9 @@ function renderPlan(p,t){
   let html="";
   for(const d of dates){
     const list=plans.filter(x=>(x.date||"")===d), info=days.find(x=>x.date===d), c=dayColor(t,d);
-    const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key);
-    html+=`<section class="day" style="--c:${c}"><div class="dhead">${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span></div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${info?.title?`<h3>${esc(info.title)}</h3>`:""}${info?.summary?`<p>${esc(info.summary)}</p>`:""}</div><div class="dbody">`;
+    const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key), isToday=d===todayStr();
+    const done=list.filter(x=>x.done).length, prog=list.length?`<span class="dprog${done===list.length?" all":""}">${done}/${list.length} ✓</span>`:"";
+    html+=`<section class="day${isToday?" today":""}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead">${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${info?.title?`<h3>${esc(info.title)}</h3>`:""}${info?.summary?`<p>${esc(info.summary)}</p>`:""}</div><div class="dbody">`;
     if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched">${info.schedule.map(s=>`<li><span class="h">${esc(s.t)}</span><span>${esc(s.x)}</span></li>`).join("")}</ol>`:""}`; }
     list.forEach((x,i)=>{ const tc=TYPE_C[x.type]||TYPE_C.other; const ph=assetSrc(x.photo); const big=i===0&&ph;
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
@@ -939,6 +1077,8 @@ function renderPlan(p,t){
     html+=`</div></section>`;
   }
   p.innerHTML=html; bindCommon(p);
+  // During the trip, open on today's day.
+  if(!S.scrolledToday){ S.scrolledToday=true; const el=document.getElementById("day-"+todayStr()); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),350); }
   p.querySelectorAll("[data-sched]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sched; S.open.has(k)?S.open.delete(k):S.open.add(k); renderTripBody(); });
   p.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>planSheet(S.items.find(i=>i.id===b.dataset.edit)));
   p.querySelectorAll("[data-lbp]").forEach(b=>b.onclick=()=>{ const all=plans.filter(x=>assetSrc(x.photo)); lightbox(all.map(x=>({...x.photo,cap:x.title})), all.findIndex(x=>x.id===b.dataset.lbp)); });
@@ -1146,6 +1286,217 @@ async function exportTrip(t){
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`travel-journal-${t.start||"trip"}-${todayStr()}.zip`; /* ASCII: some browsers drop non-Latin download names */ document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 
+/* ---------- Trip book (PDF) and route (GPX) ----------
+   A designed souvenir: cover, the journey in numbers with the route map, then the journal day by day with photos.
+   Pages are laid out as HTML (Hebrew, right to left), photographed with html2canvas and bound with jsPDF. */
+const libP={};
+function loadLib(url,global){ return libP[url] ||= new Promise((res,rej)=>{ if(window[global]) return res(window[global]); const s=document.createElement("script"); s.src=url; s.onload=()=>res(window[global]); s.onerror=()=>{ delete libP[url]; rej(new Error("lib")); }; document.head.append(s); }); }
+const H2C_URL="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", JSPDF_URL="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js";
+function routeMapImage(items,w,h){
+  const segs=routeSegments(tracksOf(items),stopsOf(items)), stops=stopsOf(items).filter(s=>s.lat!=null), plans=plansOf(items).filter(p=>p.lat!=null);
+  const pts=segs.flat().map(p=>[p[0],p[1]]).concat(stops.map(s=>[s.lng,s.lat])); if(!pts.length) plans.forEach(p=>pts.push([p.lng,p.lat]));
+  if(!pts.length) return null;
+  const c=document.createElement("canvas"); c.width=w*2; c.height=h*2; const x=c.getContext("2d"); x.scale(2,2);
+  const proj=d3.geoMercator().fitExtent([[28,28],[w-28,h-28]],{type:"MultiPoint",coordinates:pts}), path=d3.geoPath(proj,x);
+  x.fillStyle="#BFD4DE"; x.fillRect(0,0,w,h);
+  x.fillStyle="#E9E4D4"; x.strokeStyle="#B9B096"; x.lineWidth=.8;
+  for(const f of COUNTRIES){ x.beginPath(); path(f); x.fill(); x.stroke(); }
+  x.lineJoin=x.lineCap="round";
+  for(const [col,wd] of [["#fff",7],["#E07020",3.5]]){ x.strokeStyle=col; x.lineWidth=wd; for(const seg of segs){ x.beginPath(); seg.forEach((p,i)=>{ const q=proj([p[0],p[1]]); i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]); }); x.stroke(); } }
+  stops.forEach((s,i)=>{ const q=proj([s.lng,s.lat]); x.beginPath(); x.arc(q[0],q[1],6,0,7); x.fillStyle="#B8531A"; x.fill(); x.lineWidth=2; x.strokeStyle="#fff"; x.stroke(); });
+  return c.toDataURL("image/jpeg",.9);
+}
+function bookPages(t,items){
+  const st=statsOf(t,items), stops=stopsOf(items), days=items.filter(i=>i.kind==="day");
+  const cover=assetSrc(t.cover)||assetSrc(stops.flatMap(s=>s.photos||[]).find(a=>assetSrc(a)));
+  const pages=[];
+  pages.push(`<section class="bp cover">${cover?`<img class="cimg" src="${esc(cover)}">`:""}<div class="cov"><div class="kick">יומן מסעות</div><h1>${esc(t.name||"טיול")}</h1><div class="when">${esc(rangeText(t))}</div>${t.desc?`<p>${esc(t.desc)}</p>`:""}</div></section>`);
+  const map=routeMapImage(items,700,560);
+  pages.push(`<section class="bp"><h2>המסע במספרים</h2><div class="bstats">${[[st.days||"–","ימים"],[fmtKm(st.km||st.pkm),"ק״מ"],[st.stops,"עצירות"],[st.countries.length,"מדינות"],[st.photos,"תמונות"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>${map?`<img class="bmap" src="${map}">`:""}<div class="bstamps">${st.countries.map(c=>`<span>${esc(c)}</span>`).join("")}</div></section>`);
+  const byDay=new Map(); for(const s of stops){ const k=s.date||""; if(!byDay.has(k)) byDay.set(k,[]); byDay.get(k).push(s); }
+  for(const [d,list] of byDay){
+    const n=d&&t.start?dayDiff(t.start,d)+1:null, info=days.find(x=>x.date===d), km=d?dayRouteKm(items,d):0;
+    const head=`<header class="bday"><b>${d?(n>0?`יום ${n}`:"לפני"):"רגעים"}</b><span>${d?esc(fmtDay.format(parseD(d))):""}${km>=.5?` · ${fmtKm(km)} ק״מ`:""}</span>${info?.title?`<h3>${esc(info.title)}</h3>`:""}</header>`;
+    const blocks=list.map(s=>{ const ph=(s.photos||[]).filter(a=>assetSrc(a)).slice(0,5);
+      return `<article class="bstop"><div class="bst"><h4>${esc(s.title||s.place||"עצירה")}</h4><span>${[s.time,s.place&&s.title?s.place:""].filter(Boolean).map(esc).join(" · ")}</span></div>${s.text?`<p>${esc(s.text)}</p>`:""}${ph.length?`<div class="bph n${ph.length}">${ph.map(a=>`<img src="${esc(assetSrc(a))}">`).join("")}</div>`:""}</article>`; });
+    pages.push({head,blocks});
+  }
+  pages.push(`<section class="bp end"><div class="cov"><div class="kick">${esc(t.name||"")}</div><h1>עד הטיול הבא</h1><div class="when">${st.countries.map(esc).join(" · ")}</div></div></section>`);
+  return pages;
+}
+const BOOK_CSS=`.bookroot{position:fixed;left:-10000px;top:0;direction:rtl;font-family:var(--f-body);color:#27291F}
+.bp{width:794px;height:1123px;background:#FAF8F2;position:relative;overflow:hidden;padding:56px 60px;box-sizing:border-box}
+.bp h2{font-size:34px;margin:0 0 24px;color:#B8531A}
+.cover{padding:0;background:#27291F;color:#fff}.cover .cimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0000 40%,#000b)}
+.cov{position:absolute;inset:auto 60px 70px 60px;z-index:2}.cov .kick{font-weight:700;color:#F6A15A;font-size:20px;letter-spacing:.04em}
+.cov h1{font-size:64px;line-height:1.05;margin:8px 0 12px}.cov .when{font-size:22px;font-weight:600}.cov p{font-size:20px;line-height:1.5;opacity:.92;margin:14px 0 0}
+.end{background:#B8531A;color:#fff}.end .cov{inset:auto 60px 45% 60px}
+.bstats{display:flex;gap:0;border:1.5px solid #E2DCCB;border-radius:18px;background:#fff;margin-bottom:24px}
+.bstats div{flex:1;text-align:center;padding:16px 4px;border-inline-start:1.5px solid #E2DCCB}.bstats div:first-child{border:0}
+.bstats b{display:block;font-size:34px}.bstats span{font-size:15px;color:#66654F}
+.bmap{width:100%;border-radius:18px;display:block}
+.bstamps{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}.bstamps span{border:2px solid #e0a070;color:#B8531A;background:#F6E3D3;border-radius:999px;padding:6px 16px;font-weight:700;font-size:18px}
+.bday{border-bottom:3px solid #B8531A;padding-bottom:12px;margin-bottom:22px}.bday b{font-size:38px;color:#B8531A;margin-inline-end:12px}.bday span{font-size:18px;color:#66654F}
+.bday h3{font-size:24px;margin:8px 0 0}
+.bstop{margin-bottom:26px;break-inside:avoid}.bst{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}.bst h4{font-size:24px;margin:0}.bst span{color:#66654F;font-size:16px}
+.bstop p{font-size:18px;line-height:1.6;margin:0 0 10px;white-space:pre-wrap}
+.bph{display:grid;gap:6px;grid-template-columns:repeat(6,1fr)}.bph img{width:100%;height:100%;object-fit:cover;border-radius:10px;display:block}
+.bph.n1 img{grid-column:span 6;height:400px}.bph.n2 img{grid-column:span 3;height:300px}.bph.n3 img{grid-column:span 2;height:230px}
+.bph.n4 img{grid-column:span 3;height:220px}.bph.n5 img:nth-child(-n+2){grid-column:span 3;height:240px}.bph.n5 img:nth-child(n+3){grid-column:span 2;height:180px}
+.bfoot{position:absolute;bottom:22px;left:60px;right:60px;display:flex;justify-content:space-between;color:#8F8B74;font-size:13px}`;
+async function makeBook(t,onStep=()=>{}){
+  onStep("מכין…");
+  const [h2c]=await Promise.all([loadLib(H2C_URL,"html2canvas"),loadLib(JSPDF_URL,"jspdf")]);
+  const items=(await Store.items(t.id)).filter(i=>!i.deleted); await ensureUrls(items.flatMap(refsOf));
+  const root=document.createElement("div"); root.className="bookroot"; root.innerHTML=`<style>${BOOK_CSS}</style>`; document.body.append(root);
+  try{
+    // Lay the day pages out: blocks flow onto a new page when the current one is full.
+    const flat=[]; let pageNo=0;
+    const newPage=()=>{ const el=document.createElement("section"); el.className="bp"; root.append(el); return el; };
+    for(const p of bookPages(t,items)){
+      if(typeof p==="string"){ const w=document.createElement("div"); w.innerHTML=p; const el=w.firstElementChild; root.append(el); flat.push(el); continue; }
+      let page=newPage(); page.innerHTML=p.head; flat.push(page);
+      for(const b of p.blocks){ page.insertAdjacentHTML("beforeend",b);
+        await Promise.all([...page.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>{ im.onload=im.onerror=r; })));
+        const last=page.lastElementChild;
+        if(last.offsetTop+last.offsetHeight>1123-70 && page.children.length>1){ page=newPage(); page.append(last); flat.push(page); } }
+    }
+    await Promise.all([...root.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>{ im.onload=im.onerror=r; })));
+    const {jsPDF}=window.jspdf, pdf=new jsPDF({unit:"pt",format:"a4",compress:true});
+    for(let i=0;i<flat.length;i++){
+      onStep(`עמוד ${i+1} מתוך ${flat.length}`);
+      if(i>0&&i<flat.length-1&&!flat[i].classList.contains("cover")) flat[i].insertAdjacentHTML("beforeend",`<div class="bfoot"><span>${esc(t.name||"")}</span><span>${i+1}</span></div>`);
+      const cv=await h2c(flat[i],{scale:1.6,backgroundColor:"#FAF8F2",logging:false,useCORS:true});
+      if(i) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg",.86),"JPEG",0,0,595.28,841.89,undefined,"FAST");
+    }
+    const blob=pdf.output("blob"), name=`trip-book-${t.start||"trip"}.pdf`;
+    if(NATIVE) await shareNative(blob,name,"ספר הטיול");
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
+    return flat.length;
+  } finally { root.remove(); }
+}
+async function exportGpx(t){
+  const items=(await Store.items(t.id)).filter(i=>!i.deleted);
+  const segs=routeSegmentsRaw(tracksOf(items),stopsOf(items)), x=s=>esc(s).replace(/&#39;/g,"'");
+  const iso=sec=>new Date(sec*1000).toISOString();
+  const wpts=stopsOf(items).filter(s=>s.lat!=null).map(s=>`<wpt lat="${s.lat}" lon="${s.lng}"><name>${x(s.title||s.place||"עצירה")}</name>${stopTs(s)?`<time>${iso(stopTs(s))}</time>`:""}${s.text?`<desc>${x(s.text)}</desc>`:""}</wpt>`).join("\n");
+  const trk=segs.map(seg=>`<trkseg>${seg.map(p=>`<trkpt lat="${p[1]}" lon="${p[0]}">${p[2]?`<time>${iso(p[2])}</time>`:""}</trkpt>`).join("")}</trkseg>`).join("\n");
+  const gpx=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="travel-journal" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(t.name||"טיול")}</name></metadata>\n${wpts}\n<trk><name>${x(t.name||"טיול")}</name>\n${trk}\n</trk>\n</gpx>`;
+  const blob=new Blob([gpx],{type:"application/gpx+xml"}), name=`route-${t.start||"trip"}.gpx`;
+  if(NATIVE) return shareNative(blob,name,"המסלול");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove();
+}
+
+/* ---------- The trip's Google Drive folder (Android app) ----------
+   Link a Drive folder to a trip; the journal reads it (read-only) and puts each file where it belongs:
+   tickets, bookings and other PDFs or screenshots → documents (attached to the matching one when its name or
+   booking number fits, otherwise a new one in the right category); photos with a date → the journal; a trip file
+   from the app (trip.json) → its updates merged in. Runs when the trip opens (at most every 15 minutes) and on demand. */
+const DRIVE="https://www.googleapis.com/drive/v3";
+async function driveToken(interactive){ const r=await nat("GoogleAuth","authorize",{interactive}); return r.token; }
+async function driveGet(tok,path,type="json"){ const r=await fetch(DRIVE+path,{headers:{Authorization:"Bearer "+tok}}); if(!r.ok) throw new Error("drive "+r.status); return type==="json"?r.json():r.blob(); }
+const folderIdOf = s => (String(s).match(/folders\/([A-Za-z0-9_-]{10,})/)||String(s).match(/[?&]id=([A-Za-z0-9_-]{10,})/)||String(s).match(/^([A-Za-z0-9_-]{20,})$/)||[])[1]||null;
+const DOC_RULES=[["flight",/flight|boarding|airline|wizz|ryanair|elal|el al|טיס|כרטיס עלי|לואו קוסט|PNR/i],["stay",/hotel|booking|airbnb|hostel|apartment|מלון|לינה|צימר|דירה|אירוח/i],["car",/car|rental|hertz|avis|sixt|europcar|rent|רכב|השכר|דלק/i],["insurance",/insur|ביטוח|פוליס/i],["passport",/passport|visa|דרכון|ויזה|תעודת זהות/i],["ticket",/ticket|tour|museum|entry|reserv|כרטיס|כניסה|סיור|הזמנ|מוזיאון/i]];
+const guessCat = name => (DOC_RULES.find(([,re])=>re.test(name))||["other"])[0];
+const cleanName = n => String(n).replace(/\.[a-z0-9]{2,4}$/i,"").replace(/[_]+/g," ").trim();
+const toks = s => String(s).toLowerCase().split(/[^0-9a-z֐-׿]+/).filter(w=>w.length>=3);
+function matchDoc(docs,name){
+  const n=String(name).toLowerCase(), nt=new Set(toks(name));
+  return docs.find(d=>d.ref&&String(d.ref).length>=4&&n.includes(String(d.ref).toLowerCase()))
+    || docs.map(d=>[d,toks(d.title).filter(w=>nt.has(w)).length]).filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1])[0]?.[0] || null;
+}
+async function driveList(tok,root){
+  const out=[], queue=[[root,0]];
+  while(queue.length&&out.length<500){ const [id,depth]=queue.shift(); let page="";
+    do{ const q=encodeURIComponent(`'${id}' in parents and trashed=false`);
+      const r=await driveGet(tok,`/files?q=${q}&pageSize=200&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size,imageMediaMetadata(time,location))${page?`&pageToken=${page}`:""}&supportsAllDrives=true&includeItemsFromAllDrives=true`);
+      for(const f of r.files||[]){ if(f.mimeType==="application/vnd.google-apps.folder"){ if(depth<3) queue.push([f.id,depth+1]); } else out.push(f); }
+      page=r.nextPageToken||""; } while(page); }
+  return out;
+}
+const exifTime = s => { const m=String(s||"").match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/); return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]).getTime():null; };
+async function syncDrive(trip,{interactive=false,onStep=()=>{}}={}){
+  if(!NATIVE||!trip.drive?.id) return null;
+  const tok=await driveToken(interactive);
+  const seen=(await Store.getMeta("drive:"+trip.id).catch(()=>null))||{};
+  const files=await driveList(tok,trip.drive.id), fresh=files.filter(f=>seen[f.id]!==f.modifiedTime);
+  const items=(await Store.items(trip.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map(), res={docs:0,photos:0,merged:0,skipped:0};
+  const docs=items.filter(i=>i.kind==="doc"), have=new Set(items.flatMap(i=>[...(i.files||[]),...(i.photos||[])]).map(a=>a.driveId).filter(Boolean));
+  let k=0;
+  for(const f of fresh){
+    onStep(`דרייב: ${++k}/${fresh.length}`);
+    try{
+      const mt=f.mimeType||"", isImg=mt.startsWith("image/"), isPdf=mt==="application/pdf", isGdoc=mt==="application/vnd.google-apps.document";
+      if(/json/.test(mt)||/\.json$/i.test(f.name)){
+        const snap=JSON.parse(await (await driveGet(tok,`/files/${f.id}?alt=media`,"blob")).text());
+        if(snap?.app==="travel-journal"&&Array.isArray(snap.items)){
+          for(const it of snap.items){ if(!it.id) continue; const cur=items.find(i=>i.id===it.id);
+            if(cur&&(cur.updatedAt||0)>=(it.updatedAt||0)) continue;
+            const x={...(cur||{}),...it}; for(const key of ["files","photos","photo"]) if(cur&&cur[key]) x[key]=cur[key]; else if(x[key]&&JSON.stringify(x[key]).includes('"file"')) delete x[key];
+            x.createdAt=x.createdAt||now; delete x.tripId; touched.set(x.id,x); if(!cur) items.push(x); else Object.assign(cur,x); res.merged++; }
+        }
+      } else if(have.has(f.id)){ res.skipped++; }
+      else if(isImg && (f.imageMediaMetadata?.time||f.imageMediaMetadata?.location) && !/screenshot|צילום מסך/i.test(f.name)){
+        // A camera photo: into the journal by its date and place.
+        const blob=await driveGet(tok,`/files/${f.id}?alt=media`,"blob"), meta=f.imageMediaMetadata||{};
+        const taken=exifTime(meta.time)||Date.parse(f.modifiedTime), when=new Date(taken), date=ymd(when), time=hhmm(when);
+        const pos=meta.location?.latitude!=null?{lat:+meta.location.latitude.toFixed(6),lng:+meta.location.longitude.toFixed(6)}:posFromTrack(items,date,Math.round(taken/1000));
+        const ref={...(await storeFile(new File([blob],f.name,{type:mt}),2000)),name:f.name,driveId:f.id};
+        const mins=s=>s.time?Math.abs((+s.time.slice(0,2)*60+ +s.time.slice(3,5))-(when.getHours()*60+when.getMinutes())):0;
+        const same=items.filter(i=>i.kind==="stop"&&i.date===date);
+        let stop=pos?same.filter(s=>s.lat!=null&&hav([s.lng,s.lat],[pos.lng,pos.lat])<=.4&&mins(s)<=240).sort((a,b)=>mins(a)-mins(b))[0]:same.filter(s=>mins(s)<=120)[0];
+        if(!stop){ const city=pos?nearestPlace(pos.lat,pos.lng,40):null; stop={id:uid(),kind:"stop",title:city?.[0]||"רגע מהדרך",place:city?.[0]||"",date,time,text:"",lat:pos?.lat??null,lng:pos?.lng??null,photos:[],auto:true,createdAt:now}; items.push(stop); }
+        stop.photos=[...(stop.photos||[]),ref]; stop.updatedAt=now; touched.set(stop.id,stop); res.photos++;
+      } else if(isImg||isPdf||isGdoc){
+        // A document: attach to the matching one, or a new document in the likely category.
+        const blob=isGdoc?await driveGet(tok,`/files/${f.id}/export?mimeType=application/pdf`,"blob"):await driveGet(tok,`/files/${f.id}?alt=media`,"blob");
+        const name=isGdoc?f.name+".pdf":f.name, type=isGdoc?"application/pdf":mt;
+        const ref={...(await storeFile(new File([blob],name,{type}),isImg?2400:0)),name,driveId:f.id};
+        let d=matchDoc(docs,f.name);
+        if(!d){ d={id:uid(),kind:"doc",cat:guessCat(f.name),title:cleanName(f.name),ref:"",files:[],createdAt:now}; items.push(d); docs.push(d); }
+        d.files=[...(d.files||[]).filter(a=>a.driveId!==f.id),ref]; d.updatedAt=now; touched.set(d.id,d); res.docs++;
+      } else res.skipped++;
+      seen[f.id]=f.modifiedTime;
+    }catch(e){ console.error("drive file",f.name,e); }
+  }
+  if(touched.size){ await Store.putItems(trip.id,[...touched.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; })); await touchTrip(trip); }
+  await Store.putMeta("drive:"+trip.id,seen);
+  await saveTrip({...trip,drive:{...trip.drive,syncedAt:Date.now()}});
+  if(S.itemsFor===trip.id) loadItems();
+  return res;
+}
+function driveSummary(r){ const p=[]; if(r.docs) p.push(`${r.docs} מסמכים`); if(r.photos) p.push(`${r.photos} תמונות`); if(r.merged) p.push(`${r.merged} עדכונים לתוכנית`); return p.length?`מהדרייב: ${p.join(", ")} ✓`:"הדרייב מעודכן ✓"; }
+function driveErr(e){ return e?.code==="NEEDS_CONSENT"?"צריך לאשר גישה לדרייב":/AUTH|sign-in/i.test(e?.message||"")?"ההתחברות לגוגל לא הצליחה. בדוק שהחיבור לגוגל הוגדר (ראה הוראות) ונסה שוב.":/drive 404/.test(e?.message||"")?"התיקייה לא נמצאה – אולי נמחקה או שאין לך גישה":"הסנכרון עם הדרייב נכשל. בדוק את החיבור לאינטרנט."; }
+async function autoSyncDrive(trip){
+  if(!NATIVE||!trip?.drive?.id||!navigator.onLine) return;
+  if(Date.now()-(trip.drive.syncedAt||0)<15*60e3) return;
+  try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged)) toast(driveSummary(r),3500); }catch(e){ console.error("drive",e); }
+}
+function drivePickSheet(trip){
+  openSheet(`<h2>קישור תיקיית דרייב</h2>
+    <p class="muted" style="margin:0">בחר את התיקייה בגוגל דרייב שבה שמורים הקבצים של הטיול (כרטיסים, הזמנות, תמונות). האפליקציה רק קוראת ממנה, ואף פעם לא משנה או מוחקת שם.</p>
+    <input type="text" id="dq" placeholder="חיפוש תיקייה לפי שם, או הדבקת קישור לתיקייה">
+    <div class="dlist" id="dl"><div class="muted">מתחבר לגוגל…</div></div>
+    <div class="sheet-actions"><button class="btn ghost" id="dc">ביטול</button></div>`, async root=>{
+    root.querySelector("#dc").onclick=closeSheet;
+    const list=root.querySelector("#dl"), q=root.querySelector("#dq"); let tok=null, timer=null;
+    const choose=async(id,name)=>{ list.innerHTML=`<div class="muted">מקשר ומסנכרן…</div>`;
+      const t={...trip,drive:{id,name,syncedAt:0}}; await saveTrip(t); S.trips.set(t.id,t);
+      try{ const r=await syncDrive(t,{interactive:true,onStep:m=>{ list.innerHTML=`<div class="muted">${esc(m)}</div>`; }}); closeSheet(); toast(driveSummary(r),4000); renderTripHead(); }
+      catch(e){ list.innerHTML=`<div class="isum"><span class="bad">${esc(driveErr(e))}</span></div>`; } };
+    const run=async text=>{
+      const id=folderIdOf(text); if(id){ try{ const f=await driveGet(tok,`/files/${id}?fields=id,name,mimeType&supportsAllDrives=true`); return choose(f.id,f.name); }catch(e){ list.innerHTML=`<div class="isum"><span class="bad">${esc(driveErr(e))}</span></div>`; return; } }
+      const cond=["mimeType='application/vnd.google-apps.folder'","trashed=false"]; if(text.trim()) cond.push(`name contains '${text.trim().replace(/'/g,"\\'")}'`);
+      try{ const r=await driveGet(tok,`/files?q=${encodeURIComponent(cond.join(" and "))}&orderBy=modifiedTime desc&pageSize=30&fields=files(id,name,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`);
+        list.innerHTML=(r.files||[]).length?r.files.map((f,i)=>`<button type="button" class="drow" data-i="${i}"><span class="pdf" style="background:var(--olive)">${ico("down")}</span><span class="nm">${esc(f.name)}</span></button>`).join(""):`<div class="muted">לא נמצאו תיקיות בשם הזה</div>`;
+        list.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ const f=r.files[+b.dataset.i]; choose(f.id,f.name); }); }
+      catch(e){ list.innerHTML=`<div class="isum"><span class="bad">${esc(driveErr(e))}</span></div>`; } };
+    try{ tok=await driveToken(true); run(""); }catch(e){ console.error(e); list.innerHTML=`<div class="isum"><span class="bad">${esc(driveErr(e))}</span></div>`; return; }
+    q.oninput=()=>{ clearTimeout(timer); timer=setTimeout(()=>run(q.value),450); };
+  });
+}
+
 /* ---------- Automatic backup (Android app) ----------
    Once a day (and on demand) every trip, with its photos and documents, goes into one zip in the phone's
    Documents/TravelJournal folder. It stays there even if the app is uninstalled, and "שחזור מגיבוי" brings it back. */
@@ -1211,10 +1562,13 @@ function settingsSheet(){
     openSheet(`<h2>הגדרות</h2>
       <div class="f"><span>גיבוי</span><div class="isum"><span>${when?`גיבוי אחרון: <b>${esc(when)}</b> · ${last.trips} טיולים · ${fmtKm((last.bytes||0)/1048576)} MB`:"עוד לא נשמר גיבוי"}</span><span class="muted">נשמר לבד פעם ביום בתיקייה Documents/TravelJournal, ונשאר גם אם מוחקים את האפליקציה.</span>
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
+      <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
       <div class="f"><span>עדכונים</span><label class="switch"><input type="checkbox" id="sprev" ${CHANNEL==="preview"?"checked":""}> <span><b>גרסאות בדיקה</b><br><span class="muted">שינויים חדשים מגיעים אליך לפני שהם משוחררים, באותה אפליקציה ועם אותם טיולים. אפשר לכבות מתי שרוצים.</span></span></label>
         <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
       <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
       root.querySelector("#sclose").onclick=closeSheet;
+      const sa=root.querySelector("#sauto"); Store.getMeta("autoTrack").then(v=>{ sa.checked=v!==false; }).catch(()=>{ sa.checked=true; });
+      sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ await Store.putMeta("autoStopped",null); autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };
       const bk=root.querySelector("#sbak"); bk.onclick=async()=>{ bk.disabled=true; bk.textContent="מגבה…"; await backupAll({quiet:false}); closeSheet(); };
       root.querySelector("#sres").onclick=()=>{ closeSheet(); restoreSheet(); };
       root.querySelector("#sprev").onchange=e=>{ setChannel(e.target.checked?"preview":"latest"); closeSheet(); toast(e.target.checked?"גרסאות בדיקה פועלות. בודק עדכון…":"חוזר לגרסה המשוחררת. בודק עדכון…",3000); checkLiveUpdate(); };
@@ -1271,6 +1625,7 @@ function trackingFor(tripId){ return Track.on && Track.tripId===tripId; }
 const listen = (event,fn) => window.Capacitor.nativeCallback("Tracker","addListener",{eventName:event},fn);
 async function syncTrackState(s){
   s = s || await nat("Tracker","status").catch(()=>null); if(!s) return;
+  if(Track.on && !s.on) Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped from the notification: don't restart today
   Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0});
   refreshTrackUI();
 }
@@ -1318,7 +1673,7 @@ async function sendPlaces(tripId){
     await nat("Tracker","setPlaces",{places:out});
   }catch(e){ console.error("places",e); }
 }
-async function startTracking(tripId){
+async function startTracking(tripId,{auto=false}={}){
   if(!NATIVE) return;
   let p; try{ p=await nat("Tracker","ensure"); }catch(e){ p={granted:false}; }
   Track.battery=p.battery!==false;
@@ -1330,7 +1685,7 @@ async function startTracking(tripId){
   let s; try{ s=await nat("Tracker","start",{tripId,...(last?{lastLng:last[0],lastLat:last[1],lastT:last[2]}:{})}); }
   catch(e){ Track.err=e?.message||"fail"; refreshTrackUI(); toast("המעקב לא הצליח להתחיל. נסה שוב."); return; }
   await Store.putMeta("tracking",{tripId}); await sendPlaces(tripId); await syncTrackState(s);
-  toast("המעקב פועל ✓ אפשר לכבות את המסך ולסגור את האפליקציה");
+  toast(auto?"הטיול פעיל – המעקב התחיל לבד ✓":"המעקב פועל ✓ אפשר לכבות את המסך ולסגור את האפליקציה",auto?3500:2600);
   // First time: photos from the gallery, then the "no battery restrictions" system dialog.
   if(!(await Store.getMeta("trackSetup").catch(()=>null))){
     await Store.putMeta("trackSetup",1);
@@ -1340,10 +1695,23 @@ async function startTracking(tripId){
     },1800);
   }
 }
-async function stopTracking(){
+async function stopTracking({auto=false}={}){
+  if(!auto) await Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped by hand: stays off until tomorrow
   try{ await syncTrackState(await nat("Tracker","stop")); }catch(e){ console.error(e); }
   await ingestTrack(); await Store.putMeta("tracking",null);
   toast("המעקב נעצר");
+}
+// During a trip (today between its dates) tracking starts by itself when the app opens, like navigation apps do —
+// unless it was stopped by hand today or turned off in the settings.
+function activeTrip(){ const d=todayStr(); return [...S.trips.values()].filter(t=>t.start&&dayDiff(t.start,d)>=0&&dayDiff(d,t.end||t.start)>=0).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }
+async function autoTrack(){
+  if(!NATIVE||Track.on) return;
+  if((await Store.getMeta("autoTrack").catch(()=>null))===false) return;
+  if((await Store.getMeta("autoStopped").catch(()=>null))===todayStr()) return;
+  const t=activeTrip(); if(!t) return;
+  const p=await nat("Tracker","perms").catch(()=>null);
+  if(!p?.granted){ if(await Store.getMeta("autoAsked").catch(()=>null)) return; await Store.putMeta("autoAsked",1); }   // ask for location once, not on every open
+  await startTracking(t.id,{auto:true});
 }
 async function resumeTracking(){
   if(!NATIVE) return;
@@ -1354,16 +1722,17 @@ async function resumeTracking(){
   if(!Track.on) return;
   const t=S.trips.get(Track.tripId);
   // A trip that ended more than two days ago stops tracking on its own.
-  if(!t || (t.end && dayDiff(t.end,todayStr())>2)){ await stopTracking(); return; }
+  if(!t || (t.end && dayDiff(t.end,todayStr())>2)){ await stopTracking({auto:true}); return; }
   sendPlaces(t.id);
   if(!Track.running) startTracking(t.id);          // after a reboot or if Android stopped it: continue now that the app is open
 }
-if(NATIVE) document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ syncTrackState(); ingestTrack(); setTimeout(showDwellAsk,600); if(Track.on&&!Track.running&&Track.tripId) startTracking(Track.tripId); } });
+if(NATIVE) document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ syncTrackState().then(()=>{ if(!Track.on) autoTrack(); }); ingestTrack(); setTimeout(showDwellAsk,600); if(Track.on&&!Track.running&&Track.tripId) startTracking(Track.tripId); } });
 function trackChip(t){
   const on=trackingFor(t.id), bad=on&&(Track.err||!Track.running);
   return `<button class="chip glass trk ${on?(bad?"bad":"on"):""}" id="ttrack" aria-label="מעקב מסלול">${on?`<i class="dot"></i>${bad?"המעקב נעצר":"מעקב פעיל"}`:`${ico("here")}מעקב`}</button>`;
 }
 function refreshTrackUI(){
+  if(S.view.name==="home"&&S.ready&&!$("#scrim")) render();
   const b=$("#ttrack"), t=currentTrip(); if(b&&t){ b.outerHTML=trackChip(t); $("#ttrack").onclick=()=>trackSheet(t); }
 }
 function trackSheet(t){
@@ -1711,11 +2080,22 @@ function tripSheet(trip){
     <div class="grid2"><label class="f"><span>יציאה</span><input type="date" id="ts" value="${esc(t.start||"")}"></label><label class="f"><span>חזרה</span><input type="date" id="te" value="${esc(t.end||"")}"></label></div>
     <label class="f"><span>משפט על הטיול</span><input type="text" id="td" value="${esc(t.desc||"")}"></label>
     <div class="f"><span>תמונת שער</span><div class="thumbs" id="tcov"></div><label class="filebtn">${ico("cam")}בחר תמונה<input type="file" id="tcf" accept="image/*"></label></div>
-    ${trip?`<div class="f"><span>גיבוי</span><div class="acts" style="margin:0"><button type="button" class="lnk" id="texp">${ico("up")}ייצוא טיול לקובץ</button></div><small>קובץ zip עם כל הנתונים, התמונות והמסמכים. אפשר לייבא אותו בחזרה מהמסך הראשי.</small></div>`:""}
+    ${trip&&NATIVE?`<div class="f"><span>תיקיית גוגל דרייב</span><div class="isum">${t.drive?.id?`<span>מקושרת: <b>${esc(t.drive.name||"תיקייה")}</b>${t.drive.syncedAt?` · סונכרן ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t.drive.syncedAt))}`:""}</span><span class="muted">קבצים חדשים בתיקייה נכנסים לבד: מסמכים למסמכים, תמונות ליומן, ועדכונים לתוכנית.</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small" id="tdsync">סנכרן עכשיו</button><button type="button" class="btn ghost small" id="tdchg">החלף תיקייה</button><button type="button" class="btn ghost small" id="tdoff">נתק</button></span>`:`<span class="muted">מקשרים תיקייה בדרייב, והאפליקציה לוקחת ממנה את קבצי הטיול ומשלבת כל אחד במקום שלו: כרטיסים והזמנות במסמכים, תמונות ביומן, וקובץ טיול בתוכנית.</span><span><button type="button" class="btn small" id="tdlink">קשר תיקייה</button></span>`}</div></div>`:""}
+    ${trip&&TILE_PFX==="tj://"?`<div class="f"><span>מפות בלי אינטרנט</span><div class="isum"><span id="tmapst" class="muted">מוריד לטלפון את המפה ותצלומי הלוויין של אזור הטיול, כדי שיוצגו גם בלי קליטה. כדאי ב-Wi-Fi (בערך ${Math.round(Math.min(tripTileList(S.itemsFor===trip.id?S.items:[]).length,3000)*3*25/1024)} MB).</span><span><button type="button" class="btn small" id="tmapdl">${ico("down")}הורד מפות לטיול</button></span></div></div>`:""}
+    ${trip?`<div class="f"><span>ייצוא ומזכרת</span><div class="acts" style="margin:0"><button type="button" class="lnk go" id="tbook">${ico("up")}ספר טיול (PDF)</button><button type="button" class="lnk" id="tgpx">${ico("up")}מסלול (GPX)</button><button type="button" class="lnk" id="texp">${ico("up")}קובץ גיבוי (zip)</button></div><small>ספר הטיול: שער, המסע במספרים עם מפת המסלול, והיומן יום אחרי יום עם התמונות – להדפסה או לשמירה. GPX נפתח בגוגל מפות, Google Earth ואפליקציות ניווט. ה-zip מחזיר את כל הטיול לאפליקציה.</small></div>`:""}
     <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="tsave">${trip?"שמור":"צור טיול"}</button><button class="btn ghost" id="tcancel">ביטול</button></div>${trip?`<button class="btn danger small" id="tdel">מחק טיול</button>`:""}</div>`, root=>{
     const draw=()=>{ const src=coverFile?coverFile.url:assetSrc(cover); root.querySelector("#tcov").innerHTML=src?`<div class="thumb" style="width:140px"><img src="${esc(src)}" alt=""><button type="button" id="tcrm" aria-label="הסר">×</button></div>`:""; const r=root.querySelector("#tcrm"); if(r) r.onclick=()=>{ cover=null; coverFile=null; draw(); }; };
     draw(); const cf=root.querySelector("#tcf"); cf.onchange=()=>{ const f=cf.files[0]; if(f){ coverFile={file:f,url:URL.createObjectURL(f)}; draw(); } cf.value=""; };
     root.querySelector("#tcancel").onclick=closeSheet;
+    const dl_=root.querySelector("#tdlink"), dc_=root.querySelector("#tdchg"); for(const b of [dl_,dc_]) if(b) b.onclick=()=>{ closeSheet(); drivePickSheet(S.trips.get(trip.id)); };
+    const ds_=root.querySelector("#tdsync"); if(ds_) ds_.onclick=async()=>{ ds_.disabled=true; try{ const r=await syncDrive(S.trips.get(trip.id),{interactive:true,onStep:m=>{ ds_.textContent=m; }}); toast(driveSummary(r),3500); closeSheet(); }catch(e){ console.error(e); toast(driveErr(e),4500); ds_.disabled=false; ds_.textContent="סנכרן עכשיו"; } };
+    const do_=root.querySelector("#tdoff"); if(do_) confirmBtn(do_,"לנתק?",async()=>{ const t2={...S.trips.get(trip.id)}; delete t2.drive; await saveTrip(t2); await Store.putMeta("drive:"+trip.id,null); closeSheet(); toast("התיקייה נותקה. מה שכבר נכנס נשאר."); });
+    const md=root.querySelector("#tmapdl"), mst=root.querySelector("#tmapst");
+    if(md){ Store.getMeta("maps:"+trip.id).then(m=>{ if(m) mst.textContent=`המפות של הטיול שמורות בטלפון (${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short"}).format(new Date(m.at))}). אפשר להוריד שוב כדי להוסיף מקומות חדשים.`; }).catch(()=>{});
+      md.onclick=async()=>{ md.disabled=true; try{ const r=await downloadTripMaps(trip.id,(d,n)=>{ md.textContent=`מוריד… ${Math.round(d/n*100)}%`; }); md.textContent="הורד ✓"; toast(r.failed?`המפות נשמרו (${r.failed} חלקים לא ירדו – אפשר לנסות שוב)`:"המפות של הטיול נשמרו בטלפון ✓"); }
+        catch(e){ md.disabled=false; md.innerHTML=`${ico("down")}הורד מפות לטיול`; toast("ההורדה נעצרה – בדוק את החיבור ונסה שוב"); } }; }
+    const bk=root.querySelector("#tbook"); if(bk) bk.onclick=async()=>{ bk.disabled=true; const l=bk.innerHTML; try{ const n=await makeBook(trip,m=>{ bk.textContent=m; }); toast(`ספר הטיול מוכן ✓ (${n} עמודים)`); }catch(e){ console.error(e); toast(e?.message==="lib"?"הכנת הספר צריכה חיבור לאינטרנט בפעם הראשונה":"הכנת הספר נכשלה. נסה שוב."); } bk.disabled=false; bk.innerHTML=l; };
+    const gx=root.querySelector("#tgpx"); if(gx) gx.onclick=()=>exportGpx(trip).catch(e=>{ console.error(e); toast("הייצוא נכשל"); });
     const ex=root.querySelector("#texp"); if(ex) ex.onclick=async()=>{ ex.disabled=true; const l=ex.innerHTML; ex.textContent="מכין קובץ…"; try{ await exportTrip(trip); }catch(e){ toast(e?.message==="jszip"?"הייצוא צריך חיבור לאינטרנט בפעם הראשונה.":"הייצוא נכשל. נסה שוב."); } ex.disabled=false; ex.innerHTML=l; };
     const del=root.querySelector("#tdel"); if(del) confirmBtn(del,"לחץ שוב – כל תוכן הטיול יימחק",async()=>{ try{ await deleteTrip(trip); closeSheet(); go("home"); toast("הטיול נמחק"); }catch(e){ writeError(e); } });
     root.querySelector("#tsave").onclick=async e=>{
@@ -1726,7 +2106,7 @@ function tripSheet(trip){
       const data={name,start,end,desc:root.querySelector("#td").value.trim(),cover:cover?refOut(cover):null};
       try{
         if(!trip){ const id=uid(); await saveTrip({...data,id,shared:false,createdAt:Date.now()}); closeSheet(); go("trip",id); return; }
-        await saveTrip({...trip,...data}); closeSheet(); renderTripHead(); renderTripBody(); toast("נשמר ✓");
+        await saveTrip({...(S.trips.get(trip.id)||trip),...data}); closeSheet(); renderTripHead(); renderTripBody(); toast("נשמר ✓");
       }catch(err){ writeError(err); b.disabled=false; b.textContent="שמור"; }
     };
   });

@@ -1845,6 +1845,8 @@ function trackSheet(t){
     root.querySelector("#kgoff").onclick=async()=>{ await disableGallery(); closeSheet(); };
     root.querySelector("#kgnow").onclick=()=>{ closeSheet(); toast("בודק את הגלריה…"); scanGallery(); };
     galleryState().then(g=>{ root.querySelector("#kgre").hidden=!g?.on; });
+    nat("Gallery","status").then(st=>{ if(st&&st.granted&&!st.location){ const box=root.querySelector("#kgal"); box.insertAdjacentHTML("beforeend",`<span class="bad">לאפליקציה אין גישה למיקום שבתמונות, ולכן היא לא יודעת איפה צילמת. <button type="button" class="btn small" id="kgloc">אפשר גישה</button></span>`);
+      box.querySelector("#kgloc").onclick=async()=>{ const r=await nat("Gallery","ensure").catch(()=>null); if(r?.location){ closeSheet(); toast("יש גישה ✓ מסדר את היומן לפי מיקום התמונות…"); await rebuildJournalNow(t.id).catch(()=>0); toast("היומן סודר לפי מיקום התמונות ✓"); } else toast("עדיין אין גישה. אפשר לאשר ב\"הגדרות האפליקציה\" › הרשאות › תמונות",5000); }; } }).catch(()=>{});
     root.querySelector("#kgre").onclick=async()=>{ closeSheet(); toast("מסדר את היומן לפי התמונות…"); const n=await rebuildJournalNow(t.id).catch(()=>0); toast(n?"היומן סודר מחדש לפי התמונות ✓":"אין עצירות אוטומטיות לסדר"); };
     root.querySelector("#kset").onclick=()=>nat("Tracker","openSettings").catch(()=>toast("לא הצלחתי לפתוח את ההגדרות"));
     root.querySelectorAll("[data-deltrk]").forEach(b=>confirmBtn(b,"בטוח?",async()=>{ await removeItem(b.dataset.deltrk); closeSheet(); toast("המסלול של היום נמחק"); }));
@@ -1988,13 +1990,28 @@ async function rebuildFromPhotos(tripId,{dates=null,meta=null}={}){
   if(!take.length) return 0;
   const fixed=stops.filter(s=>!take.includes(s)), plans=plansOf(items).filter(p=>p.lat!=null);
   const photos=[];
+  // A photo's place comes only from the photo itself (gallery EXIF) or the recorded track at that moment — never
+  // from the stop it happened to be in (that glued unplaced photos to one spot). Places saved by earlier versions
+  // without a source don't count.
   for(const s of take) for(const a of s.photos||[]){
     const m=meta?.get(String(a.name||"").toLowerCase());
-    const t=a.t??m?.t??(stopTs(s)??Date.now()/1000)*1000;
-    const pos=a.lat!=null?{lat:a.lat,lng:a.lng}:m?.pos?m.pos:(s.lat!=null?{lat:s.lat,lng:s.lng}:null);
-    photos.push({ref:{...a,t,...(pos?{lat:pos.lat,lng:pos.lng}:{})},t,pos});
+    const t=m?.t??a.t??(stopTs(s)??Date.now()/1000)*1000;
+    let pos=null, geo=null;
+    if(m?.pos){ pos=m.pos; geo="photo"; }
+    else if(a.lat!=null&&(a.geo==="photo"||a.geo==="track")){ pos={lat:a.lat,lng:a.lng}; geo=a.geo; }
+    else { const tp=posFromTrack(items,ymd(new Date(t)),Math.round(t/1000)); if(tp){ pos=tp; geo="track"; } }
+    const ref={...a,t}; delete ref.lat; delete ref.lng; delete ref.geo; if(pos) Object.assign(ref,{lat:pos.lat,lng:pos.lng,geo});
+    photos.push({ref,t,pos});
   }
   photos.sort((a,b)=>a.t-b.t);
+  // No place of its own: estimate it on the way, between the photos (or track points) just before and after.
+  const known=photos.filter(p=>p.pos).map(p=>[p.pos.lng,p.pos.lat,p.t/1000]).concat(tracksOf(items).flatMap(x=>x.pts)).sort((a,b)=>a[2]-b[2]);
+  for(const p of photos){ if(p.pos||!known.length) continue; const ts=p.t/1000;
+    let i=known.findIndex(k=>k[2]>=ts); const a=i>0?known[i-1]:(i===-1?known[known.length-1]:null), b=i>=0?known[i]:null;
+    let q=null;
+    if(a&&b&&b[2]-a[2]<=3*3600){ const f=(ts-a[2])/Math.max(b[2]-a[2],1); q=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]; }
+    else if(a&&Math.abs(ts-a[2])<=1800) q=a; else if(b&&Math.abs(b[2]-ts)<=1800) q=b;
+    if(q){ p.pos={lat:+q[1].toFixed(6),lng:+q[0].toFixed(6)}; Object.assign(p.ref,{lat:p.pos.lat,lng:p.pos.lng,geo:"guess"}); } }
   const out=new Map(take.map(s=>[s.id,{id:s.id,kind:"stop",createdAt:s.createdAt,updatedAt:now,deleted:true}]));
   for(const c of clusterPhotos(photos)){
     const first=c.photos[0], when=new Date(first.t), date=ymd(when);
@@ -2043,9 +2060,9 @@ async function scanGallery(){
       const listed=res.photos||[];
       for(const p of listed){ const e=exifTime(p.exif); p.real = e ?? (p.hasTaken===false ? null : p.taken); p.ok = p.real!=null && p.real>=since && p.real<=until; if(p.ok) p.taken=p.real; }
       await dropStrays(t,listed.filter(p=>p.hasTaken!==undefined&&!p.ok).map(p=>String(p.name||"").toLowerCase()));
-      if(!(await Store.getMeta("rebuilt1:"+t.id).catch(()=>null)) && listed.some(p=>p.hasTaken!==undefined)){
+      if(!(await Store.getMeta("rebuilt2:"+t.id).catch(()=>null)) && listed.some(p=>p.hasTaken!==undefined)){
         const meta=new Map(listed.filter(p=>p.ok).map(p=>[String(p.name||"").toLowerCase(),{t:p.real,pos:p.lat!=null?{lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)}:null}]));
-        const n=await rebuildFromPhotos(t.id,{meta}); await Store.putMeta("rebuilt1:"+t.id,1);
+        const n=await rebuildFromPhotos(t.id,{meta}); await Store.putMeta("rebuilt2:"+t.id,1);
         if(n){ toast("סידרתי את היומן מחדש לפי התמונות ✓",3500); if(S.itemsFor===t.id) loadItems(); }
       }
       const fresh=listed.filter(p=>p.ok&&!done.has(p.id)).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
@@ -2060,7 +2077,7 @@ async function scanGallery(){
         try{ const r=await nat("Gallery","read",{id:ph.id,max:2000}); blob=await (await fetch(`data:${r.type};base64,${r.data}`)).blob(); }
         catch(e){ console.error(e); continue; }
         const fid=uid(); await Store.putBlob(fid,blob,"image/jpeg"); urlCache.set(fid,URL.createObjectURL(blob));
-        const ref={id:fid,type:"image/jpeg",name:ph.name||"photo.jpg",t:ph.taken,...(pos?{lat:pos.lat,lng:pos.lng}:{})};
+        const ref={id:fid,type:"image/jpeg",name:ph.name||"photo.jpg",t:ph.taken,...(pos?{lat:pos.lat,lng:pos.lng,geo:ph.lat!=null?"photo":"track"}:{})};
         // Parked in a holding stop for the day; the rebuild below gives every photo its place in the journal.
         if(!hold.has(date)) hold.set(date,{id:uid(),kind:"stop",auto:true,title:"",date,time:hhmm(new Date(ph.taken)),text:"",lat:pos?.lat??null,lng:pos?.lng??null,photos:[],createdAt:now,updatedAt:now});
         hold.get(date).photos.push(ref); have.add(ref.name.toLowerCase()); added++;

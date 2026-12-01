@@ -31,7 +31,8 @@ import java.nio.charset.StandardCharsets;
 @CapacitorPlugin(
     name = "Tracker",
     permissions = {
-        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION })
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
+        @Permission(alias = "activity", strings = { Manifest.permission.ACTIVITY_RECOGNITION })
     }
 )
 public class TrackerPlugin extends Plugin implements TrackerService.Listener {
@@ -73,6 +74,30 @@ public class TrackerPlugin extends Plugin implements TrackerService.Listener {
     @PermissionCallback
     private void locationCallback(PluginCall call) {
         call.resolve(permState());
+    }
+
+    /** The motion-sensor permission ("Physical activity"), for turning GPS off the moment we stop. */
+    @PluginMethod
+    public void ensureActivity(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 29 || getPermissionState("activity") == PermissionState.GRANTED) {
+            activityGranted(call);
+            return;
+        }
+        requestPermissionForAlias("activity", call, "activityCallback");
+    }
+
+    @PermissionCallback
+    private void activityCallback(PluginCall call) {
+        activityGranted(call);
+    }
+
+    private void activityGranted(PluginCall call) {
+        boolean ok = TrackerService.canRecognizeActivity(getContext());
+        TrackerService svc = TrackerService.instance;
+        if (ok && svc != null) svc.startActivityUpdates();
+        JSObject r = new JSObject();
+        r.put("granted", ok);
+        call.resolve(r);
     }
 
     /** Current permission state, without asking. */

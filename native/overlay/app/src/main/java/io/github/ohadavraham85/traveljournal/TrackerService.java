@@ -15,6 +15,13 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+
+import com.google.android.gms.location.ActivityRecognition;
+import com.google.android.gms.location.ActivityTransition;
+import com.google.android.gms.location.ActivityTransitionRequest;
+import com.google.android.gms.location.DetectedActivity;
 import com.google.android.gms.location.FusedLocationProviderClient;
 import com.google.android.gms.location.LocationCallback;
 import com.google.android.gms.location.LocationRequest;
@@ -30,7 +37,9 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -72,6 +81,15 @@ public class TrackerService extends Service {
     static volatile boolean still;
 
     static final long STILL_AFTER_SEC = 5 * 60;
+    /** Moving fast (a highway): fewer points — the line between them follows the road anyway. */
+    static volatile boolean fast;
+    /** Night (23:00-07:00) while still: hardly any checks. */
+    static volatile boolean night;
+
+    static boolean isNight() {
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return h >= 23 || h < 7;
+    }
 
     private FusedLocationProviderClient fused;
     private LocationCallback callback;
@@ -88,6 +106,7 @@ public class TrackerService extends Service {
             if (!still && !"precise".equals(power()) && prefs.contains("anchorT") && now - prefs.getLong("anchorT", now) >= STILL_AFTER_SEC) {
                 setStill(true);
             }
+            if (still && night != isNight()) { night = isNight(); reRequest(); }
             handler.postDelayed(this, 60_000);
         }
     };
@@ -145,7 +164,9 @@ public class TrackerService extends Service {
         }
         instance = this;
         still = false;
+        fast = false;
         requestUpdates();
+        startActivityUpdates();
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, 60_000);
         running = true;
@@ -166,8 +187,19 @@ public class TrackerService extends Service {
         String p = power();
         if (still) {
             boolean saver = "saver".equals(p);
+            if (night) {
+                return new LocationRequest.Builder(Priority.PRIORITY_LOW_POWER, 1_200_000).setMinUpdateIntervalMillis(300_000).build();
+            }
             return new LocationRequest.Builder(saver ? Priority.PRIORITY_LOW_POWER : Priority.PRIORITY_BALANCED_POWER_ACCURACY, saver ? 600_000 : 180_000)
                 .setMinUpdateIntervalMillis(60_000)
+                .build();
+        }
+        if (fast) {
+            boolean precise = "precise".equals(p), saver = "saver".equals(p);
+            return new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, precise ? 10_000 : saver ? 60_000 : 30_000)
+                .setMinUpdateIntervalMillis(precise ? 5_000 : 15_000)
+                .setMinUpdateDistanceMeters(precise ? 50f : saver ? 500f : 250f)
+                .setMaxUpdateDelayMillis(precise ? 0 : saver ? 240_000 : 120_000)
                 .build();
         }
         if ("precise".equals(p)) {
@@ -182,9 +214,54 @@ public class TrackerService extends Service {
             .build();
     }
 
+    /** Re-ask for locations with the current settings (still / fast / night / battery mode). */
+    void reRequest() {
+        if (callback != null) {
+            fused.removeLocationUpdates(callback);
+            callback = null;
+        }
+        requestUpdates();
+    }
+
+    /** From the phone's motion sensor (ActivityReceiver): moving or standing still. */
+    void onActivity(boolean moving) {
+        if (moving && still) setStill(false);
+        else if (!moving && !still && !"precise".equals(power())) setStill(true);
+    }
+
+    static boolean canRecognizeActivity(Context ctx) {
+        return Build.VERSION.SDK_INT < 29 || ctx.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private PendingIntent activityIntent() {
+        int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+        return PendingIntent.getBroadcast(this, 11, new Intent(this, ActivityReceiver.class), f);
+    }
+
+    /** The motion sensor tells when we stop or start moving, so GPS goes off at once instead of after 5 minutes. */
+    void startActivityUpdates() {
+        if (!canRecognizeActivity(this)) return;
+        List<ActivityTransition> t = new ArrayList<>();
+        for (int type : new int[] { DetectedActivity.STILL, DetectedActivity.WALKING, DetectedActivity.RUNNING, DetectedActivity.ON_BICYCLE, DetectedActivity.IN_VEHICLE }) {
+            t.add(new ActivityTransition.Builder().setActivityType(type).setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER).build());
+        }
+        t.add(new ActivityTransition.Builder().setActivityType(DetectedActivity.STILL).setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_EXIT).build());
+        try {
+            ActivityRecognition.getClient(this).requestActivityTransitionUpdates(new ActivityTransitionRequest(t), activityIntent());
+        } catch (SecurityException ignored) {}
+    }
+
+    private void stopActivityUpdates() {
+        try {
+            ActivityRecognition.getClient(this).removeActivityTransitionUpdates(activityIntent());
+        } catch (Exception ignored) {}
+    }
+
     void setStill(boolean s) {
         if (still == s) return;
         still = s;
+        fast = false;
+        night = s && isNight();
         if (callback != null) {
             fused.removeLocationUpdates(callback);
             callback = null;
@@ -229,6 +306,8 @@ public class TrackerService extends Service {
         running = false;
         instance = null;
         still = false;
+        fast = false;
+        stopActivityUpdates();
         if (callback != null) fused.removeLocationUpdates(callback);
         callback = null;
         handler.removeCallbacks(tick);
@@ -263,6 +342,12 @@ public class TrackerService extends Service {
                 if (km(aLng, aLat, loc.getLongitude(), loc.getLatitude()) > Math.max(0.25, acc * 2)) setStill(false);
             } else setStill(false);
             return;
+        }
+        // Highway speed (80+ km/h) → fewer points; back to normal under 50 km/h.
+        if (loc.hasSpeed()) {
+            float v = loc.getSpeed();
+            if (!fast && v > 22f) { fast = true; reRequest(); }
+            else if (fast && v < 14f) { fast = false; reRequest(); }
         }
         if (loc.hasAccuracy() && loc.getAccuracy() > MAX_ACCURACY_M) return;
         if (Build.VERSION.SDK_INT >= 31 ? loc.isMock() : loc.isFromMockProvider()) return;
@@ -434,7 +519,7 @@ public class TrackerService extends Service {
     private Notification buildTrackingNotification() {
         float kmToday = day(System.currentTimeMillis() / 1000).equals(prefs.getString("kmDay", "")) ? prefs.getFloat("kmToday", 0f) : 0f;
         String text = still
-            ? String.format(Locale.US, "היום: %.1f ק״מ · עומדים במקום – חוסך סוללה", kmToday)
+            ? String.format(Locale.US, night ? "היום: %.1f ק״מ · מצב לילה – חוסך סוללה" : "היום: %.1f ק״מ · עומדים במקום – חוסך סוללה", kmToday)
             : String.format(Locale.US, "היום: %.1f ק״מ · ממשיך גם כשהמסך כבוי", kmToday);
         PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, TrackerService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_TRACK) : new Notification.Builder(this);

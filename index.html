@@ -1736,7 +1736,7 @@ function settingsSheet(){
       <div class="f"><span>תזכורות</span><label class="switch"><input type="checkbox" id="srem"> <span><b>תזכורות מהתוכנית</b><br><span class="muted">התראה 30 דקות לפני מקום עם שעה, 15 דקות לפני פריט בסדר היום, ו-3 שעות לפני טיסה – גם כשהאפליקציה סגורה.</span></span></label></div>
       <div class="f"><span>סוללה בזמן מעקב</span><div class="powsel" id="spow">
         <label><input type="radio" name="pow" value="precise"><span><b>מדויק</b><small>GPS כל הזמן. מסלול הכי מפורט, הכי הרבה סוללה.</small></span></label>
-        <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים. כשעומדים במקום 5 דקות הוא נכבה, ונדלק לבד כשממשיכים.</small></span></label>
+        <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים: חיישן התנועה של הטלפון מכבה אותו כשעוצרים ומדליק כשממשיכים. בכביש מהיר פחות נקודות, ובלילה כמעט כבוי.</small></span></label>
         <label><input type="radio" name="pow" value="saver"><span><b>חסכוני מאוד</b><small>נקודה בערך כל 45 שניות בתנועה, ובדיקה פעם ב-10 דקות במנוחה. מסלול פחות מדויק.</small></span></label>
       </div></div>
       <div class="f"><span>בעיה?</span><div class="isum"><span class="muted">יוצר קובץ טקסט קטן (בלי התמונות עצמן) עם הזמן והמקום של התמונות ושל העצירות, כדי למצוא תקלות. שומרים אותו בגוגל דרייב.</span><span><button class="btn ghost small" id="sdiag">שלח נתוני בדיקה</button></span></div></div>
@@ -1862,6 +1862,8 @@ async function startTracking(tripId,{auto=false}={}){
   if(!p.granted){ Track.err="perm"; refreshTrackUI(); toast("בלי הרשאת מיקום אי אפשר לרשום את המסלול. אפשר לאשר ב\"הגדרות האפליקציה\" › הרשאות › מיקום.",5000); return; }
   Track.err=null;
   try{ Track.notif=(await nat("Notify","ensure")).granted!==false; }catch(e){}
+  // Once: the motion sensor ("פעילות גופנית"), so GPS turns off the moment we stand still and on when we move.
+  if(!(await Store.getMeta("activityAsked").catch(()=>null))){ await Store.putMeta("activityAsked",1); await nat("Tracker","ensureActivity").catch(()=>{}); }
   await ingestTrack();                                  // points of a previous trip go to that trip first
   const last=await lastTrackPoint(tripId);
   let s; try{ s=await nat("Tracker","start",{tripId,...(last?{lastLng:last[0],lastLat:last[1],lastT:last[2]}:{})}); }

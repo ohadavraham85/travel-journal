@@ -24,6 +24,9 @@ const perms = [
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
   '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
+  // Motion sensor (ActivityReceiver): GPS off the moment we stand still.
+  '<uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />',
+  '<uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" />',
   '<uses-feature android:name="android.hardware.location.gps" android:required="false" />',
   // Gallery: find the trip's photos and their GPS position.
   '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
@@ -33,6 +36,7 @@ const perms = [
 m = m.replace("</manifest>", perms.map(p => "    " + p).join("\n") + "\n</manifest>");
 const components = `
         <service android:name=".TrackerService" android:exported="false" android:foregroundServiceType="location" />
+        <receiver android:name=".ActivityReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>

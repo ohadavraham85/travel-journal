@@ -1581,7 +1581,7 @@ function settingsSheet(){
         <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים. כשעומדים במקום 5 דקות הוא נכבה, ונדלק לבד כשממשיכים.</small></span></label>
         <label><input type="radio" name="pow" value="saver"><span><b>חסכוני מאוד</b><small>נקודה בערך כל 45 שניות בתנועה, ובדיקה פעם ב-10 דקות במנוחה. מסלול פחות מדויק.</small></span></label>
       </div></div>
-      <div class="f"><span>עדכונים</span><label class="switch"><input type="checkbox" id="sprev" ${CHANNEL==="preview"?"checked":""}> <span><b>גרסאות בדיקה</b><br><span class="muted">שינויים חדשים מגיעים אליך לפני שהם משוחררים, באותה אפליקציה ועם אותם טיולים. אפשר לכבות מתי שרוצים.</span></span></label>
+      <div class="f"><span>עדכונים</span>
         <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
       <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
       root.querySelector("#sclose").onclick=closeSheet;
@@ -1590,7 +1590,7 @@ function settingsSheet(){
       sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ await Store.putMeta("autoStopped",null); autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };
       const bk=root.querySelector("#sbak"); bk.onclick=async()=>{ bk.disabled=true; bk.textContent="מגבה…"; await backupAll({quiet:false}); closeSheet(); };
       root.querySelector("#sres").onclick=()=>{ closeSheet(); restoreSheet(); };
-      root.querySelector("#sprev").onchange=e=>{ setChannel(e.target.checked?"preview":"latest"); closeSheet(); toast(e.target.checked?"גרסאות בדיקה פועלות. בודק עדכון…":"חוזר לגרסה המשוחררת. בודק עדכון…",3000); checkLiveUpdate(); };
+
     });
   });
 }

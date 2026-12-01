@@ -169,6 +169,7 @@ public class TrackerPlugin extends Plugin implements TrackerService.Listener {
         r.put("kmToday", today.equals(p.getString("kmDay", "")) ? p.getFloat("kmToday", 0f) : 0f);
         r.put("power", p.getString("power", "balanced"));
         r.put("still", TrackerService.still);
+        r.put("moveAlerts", p.getBoolean("moveAlerts", true));
         return r;
     }
 
@@ -223,6 +224,13 @@ public class TrackerPlugin extends Plugin implements TrackerService.Listener {
         prefs().edit().putString("power", mode).apply();
         TrackerService svc = TrackerService.instance;
         if (svc != null) svc.applyPower();
+        call.resolve(status());
+    }
+
+    /** Pop-up alerts when movement starts / stops: {on:boolean}. */
+    @PluginMethod
+    public void setMoveAlerts(PluginCall call) {
+        prefs().edit().putBoolean("moveAlerts", call.getBoolean("on", true)).apply();
         call.resolve(status());
     }
 

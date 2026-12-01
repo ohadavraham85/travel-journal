@@ -60,6 +60,8 @@ public class TrackerService extends Service {
     static final int NOTIF_TRACK = 4100;
     static final int NOTIF_ASK = 4201;
     static final int NOTIF_RESUME = 4202;
+    static final int NOTIF_MOVE = 4203;
+    static final String CH_MOVE = "movement";
 
     static final float MAX_ACCURACY_M = 80f;
     static final double MIN_STEP_KM = 0.015;
@@ -257,11 +259,30 @@ public class TrackerService extends Service {
         } catch (Exception ignored) {}
     }
 
+    /** A short pop-up at the top when movement starts or stops (at most every 5 minutes, never at night). */
+    private void moveAlert(boolean moving) {
+        if (!prefs.getBoolean("moveAlerts", true) || isNight()) return;
+        long now = System.currentTimeMillis();
+        if (now - prefs.getLong("moveAlertAt", 0) < 5 * 60_000) return;
+        prefs.edit().putLong("moveAlertAt", now).apply();
+        String title = moving ? "התחלת לזוז" : "עצרת";
+        String text = moving ? "המעקב רושם את המסלול" : "המעקב בהשהיה וחוסך סוללה – יתחדש כשתזוז";
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_MOVE) : new Notification.Builder(this);
+        b.setSmallIcon(icon(this)).setContentTitle(title).setContentText(text).setColor(0xFFB8531A)
+            .setAutoCancel(true).setOnlyAlertOnce(false).setContentIntent(openApp(this, 5));
+        if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(10_000);
+        else b.setPriority(Notification.PRIORITY_HIGH);
+        try {
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTIF_MOVE, b.build());
+        } catch (Exception ignored) {}
+    }
+
     void setStill(boolean s) {
         if (still == s) return;
         still = s;
         fast = false;
         night = s && isNight();
+        moveAlert(!s);
         if (callback != null) {
             fused.removeLocationUpdates(callback);
             callback = null;
@@ -499,6 +520,10 @@ public class TrackerService extends Service {
         t.setDescription("מופיעה כל זמן שהמסלול נרשם");
         t.setShowBadge(false);
         nm.createNotificationChannel(t);
+        NotificationChannel mv = new NotificationChannel(CH_MOVE, "התחלה ועצירה", NotificationManager.IMPORTANCE_HIGH);
+        mv.setDescription("התראה קופצת כשמתחילים לזוז וכשעוצרים");
+        mv.setShowBadge(false);
+        nm.createNotificationChannel(mv);
         NotificationChannel m = new NotificationChannel(CH_MOMENTS, "רגעים בדרך", NotificationManager.IMPORTANCE_HIGH);
         m.setDescription("שאלה כשנראה שעצרת במקום: להוסיף רגע ליומן?");
         nm.createNotificationChannel(m);

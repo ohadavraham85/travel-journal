@@ -1734,6 +1734,7 @@ function settingsSheet(){
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
       <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
       <div class="f"><span>תזכורות</span><label class="switch"><input type="checkbox" id="srem"> <span><b>תזכורות מהתוכנית</b><br><span class="muted">התראה 30 דקות לפני מקום עם שעה, 15 דקות לפני פריט בסדר היום, ו-3 שעות לפני טיסה – גם כשהאפליקציה סגורה.</span></span></label></div>
+      <div class="f"><span>התראות תנועה</span><label class="switch"><input type="checkbox" id="smove"> <span><b>התראה כשמתחילים לזוז וכשעוצרים</b><br><span class="muted">הודעה קופצת קצרה למעלה: "התחלת לזוז" או "עצרת – המעקב בהשהיה". לא יותר מפעם ב-5 דקות, ולא בלילה.</span></span></label></div>
       <div class="f"><span>סוללה בזמן מעקב</span><div class="powsel" id="spow">
         <label><input type="radio" name="pow" value="precise"><span><b>מדויק</b><small>GPS כל הזמן. מסלול הכי מפורט, הכי הרבה סוללה.</small></span></label>
         <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים: חיישן התנועה של הטלפון מכבה אותו כשעוצרים ומדליק כשממשיכים. בכביש מהיר פחות נקודות, ובלילה כמעט כבוי.</small></span></label>
@@ -1746,6 +1747,8 @@ function settingsSheet(){
       root.querySelector("#sclose").onclick=closeSheet;
       const dg=root.querySelector("#sdiag"); dg.onclick=async()=>{ dg.disabled=true; dg.textContent="אוסף…"; try{ await sendDiagnostics(); }catch(e){ console.error(e); toast("לא הצלחתי ליצור את הקובץ"); } dg.disabled=false; dg.textContent="שלח נתוני בדיקה"; };
       const pw=Track.power||"balanced"; root.querySelectorAll('[name="pow"]').forEach(r=>{ r.checked=r.value===pw; r.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setPower",{mode:r.value})); toast(r.value==="precise"?"מצב מדויק":r.value==="saver"?"מצב חסכוני מאוד":"מצב מאוזן"); }catch(e){ toast("לא הצלחתי לשנות – צריך את הגרסה החדשה של האפליקציה"); } }; });
+      const sm=root.querySelector("#smove"); sm.checked=Track.moveAlerts!==false;
+      sm.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setMoveAlerts",{on:sm.checked})); toast(sm.checked?"התראות תנועה פועלות":"התראות תנועה כבויות"); }catch(e){ toast("צריך את הגרסה החדשה של האפליקציה"); } };
       const sr=root.querySelector("#srem"); Store.getMeta("reminders").then(v=>{ sr.checked=v!==false; }).catch(()=>{ sr.checked=true; });
       sr.onchange=async()=>{ await Store.putMeta("reminders",sr.checked); if(sr.checked){ try{ await nat("Notify","ensure"); }catch(e){} } await scheduleReminders(); toast(sr.checked?"תזכורות פועלות":"תזכורות כבויות"); };
       const sa=root.querySelector("#sauto"); Store.getMeta("autoTrack").then(v=>{ sa.checked=v!==false; }).catch(()=>{ sa.checked=true; });
@@ -1808,7 +1811,7 @@ const listen = (event,fn) => window.Capacitor.nativeCallback("Tracker","addListe
 async function syncTrackState(s){
   s = s || await nat("Tracker","status").catch(()=>null); if(!s) return;
   if(Track.on && !s.on) Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped from the notification: don't restart today
-  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0, still:!!s.still, power:s.power||"balanced"});
+  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0, still:!!s.still, power:s.power||"balanced", moveAlerts:s.moveAlerts!==false});
   refreshTrackUI();
 }
 async function ingestTrack(){

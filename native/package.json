@@ -9,6 +9,7 @@
     "@capacitor/cli": "8.3.7",
     "@capacitor/core": "8.3.7",
     "@capacitor/filesystem": "8.1.6",
+    "@capacitor/local-notifications": "8.3.1",
     "@capacitor/share": "8.0.3",
     "d3": "7.9.0",
     "exifr": "7.1.3",

@@ -337,6 +337,12 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
+.nextup{margin-top:10px;background:#fff;border:1px solid var(--line);border-inline-start:5px solid var(--accent);border-radius:14px;padding:12px 14px;display:grid;gap:3px;box-shadow:var(--shadow)}
+.nextup .nu-h{display:flex;justify-content:space-between;align-items:baseline}.nextup .nu-h span{color:var(--muted);font-weight:600;font-size:.85rem}.nextup .nu-h b{color:var(--accent)}
+.nextup .nu-t{font-weight:700;font-size:1.05rem}.nextup .acts{margin-top:4px}
+.pois{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pois:empty{display:none}
+.poi{border:1px solid var(--line);background:#fff;border-radius:12px;padding:5px 10px;display:grid;text-align:start;font:inherit;line-height:1.25}
+.poi small{color:var(--muted);font-size:.75rem}.poi.on{border-color:var(--accent);background:var(--accent-soft)}
 .powsel{display:grid;gap:6px}
 .powsel label{display:flex;gap:10px;align-items:flex-start;background:var(--bg2);border-radius:14px;padding:10px 12px;cursor:pointer;border:1.5px solid transparent}
 .powsel label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
@@ -847,7 +853,7 @@ async function boot(){
   await loadTrips(); await loadRoads();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000);
+  resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000); setTimeout(scheduleReminders,5000);
     Store.getMeta("dedupe1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await dedupePhotos(id).catch(()=>0); await Store.putMeta("dedupe1",1); if(n&&S.itemsFor) loadItems(); });
     Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
     // Opened empty (new install) but a backup exists on the phone: offer to bring everything back.
@@ -962,6 +968,7 @@ function render(){
   app.querySelectorAll("[data-import]").forEach(b=>b.onclick=importSheet);
   app.querySelectorAll("[data-restore]").forEach(b=>b.onclick=restoreSheet);
   app.querySelectorAll("[data-settings]").forEach(b=>b.onclick=settingsSheet);
+  nextUp().then(n=>{ const box=$("#nextup"); if(!box||S.view.name!=="home") return; box.innerHTML=nextUpHTML(n); box.querySelectorAll("[data-trip]").forEach(b=>b.onclick=()=>go("trip",b.dataset.trip)); }).catch(()=>{});
 }
 function coverHTML(t){ return t.cover&&assetSrc(t.cover) ? `<img src="${esc(assetSrc(t.cover))}" alt="" loading="lazy">` : coverArt(t); }
 function shareChip(t){ return !S.isOwner ? "" : t.shared ? `<span class="chip glass ok">${ico("users")}משותף</span>` : `<span class="chip glass lock">${ico("lock")}פרטי</span>`; }
@@ -977,7 +984,7 @@ function homeHTML(){
   const feat=upcoming[0];
   const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
   const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${Track.running?(Track.still?"מעקב פעיל · חוסך סוללה":"מעקב פעיל"):"המעקב נעצר – לחץ להמשך"}${Track.kmToday>=.1?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</b><small>${esc(lt.name)}</small></span>${ico("back")}</button>` : "";
-  let html=top+apkBanner+live+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
+  let html=top+apkBanner+live+`<div id="nextup"></div><div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
   if(feat){
     const inDays = feat.start ? dayDiff(today,feat.start) : null;
@@ -1209,7 +1216,7 @@ async function removeItem(id){
   // Tombstone, not a hard delete, so a device that syncs later can't bring the item back.
   try{ await Store.putItems(t.id,[{id,kind:prev.kind,createdAt:prev.createdAt,updatedAt:Date.now(),deleted:true}]); await touchTrip(t); await loadItems(); }catch(e){ writeError(e); }
 }
-async function touchTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); }
+async function touchTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); if(NATIVE) rescheduleSoon(); }
 async function saveTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); S.trips.set(t.id,t); }
 async function deleteTrip(trip){
   const items=await Store.items(trip.id);
@@ -1589,6 +1596,82 @@ function restoreSheet(){
   });
 }
 
+/* ---------- Reminders (Android app) ----------
+   Phone notifications for what the plan says is coming: 30 minutes before a planned place with a time, 15 before
+   an item in a day's "סדר היום", 3 hours before a flight. Scheduled with the system (they come with the app closed),
+   for the coming week, and rescheduled whenever the trip changes. */
+const REM_CH="reminders";
+function remId(key){ let h=0; for(const c of key) h=(h*31+c.charCodeAt(0))|0; return Math.abs(h)%2000000000+1000; }
+function upcomingEvents(items,{from=Date.now(),days=7}={}){
+  const out=[], until=from+days*864e5, at=(d,t)=>{ if(!d||!/^\d\d?:\d\d/.test(t||"")) return null; const x=parseD(d); const [h,m]=t.split(":").map(Number); x.setHours(h,m,0,0); return x.getTime(); };
+  for(const p of plansOf(items)){ const w=at(p.date,p.time); if(w) out.push({key:"p:"+p.id,when:w,lead:30,title:p.title||"מהתוכנית",body:[p.place,PLAN_TYPES[p.type]].filter(Boolean).join(" · "),item:p}); }
+  for(const d of items.filter(i=>i.kind==="day")) (d.schedule||[]).forEach((s,i)=>{ const w=at(d.date,s.t); if(w) out.push({key:`s:${d.id}:${i}`,when:w,lead:15,title:s.x||"סדר היום",body:d.title||"",item:d}); });
+  for(const d of items.filter(i=>i.kind==="doc")){ const w=at(d.date,d.time); if(w) out.push({key:"d:"+d.id,when:w,lead:d.cat==="flight"?180:60,title:d.title||"מסמך",body:d.ref?`מספר הזמנה ${d.ref}`:"",item:d,flight:d.cat==="flight"}); }
+  return out.filter(e=>e.when>from-15*60e3&&e.when<until).sort((a,b)=>a.when-b.when);
+}
+async function scheduleReminders(){
+  if(!NATIVE) return;
+  try{
+    const on=(await Store.getMeta("reminders").catch(()=>null))!==false, old=(await Store.getMeta("reminderIds").catch(()=>null))||[];
+    if(old.length) await nat("LocalNotifications","cancel",{notifications:old.map(id=>({id}))}).catch(()=>{});
+    if(!on){ await Store.putMeta("reminderIds",[]); return; }
+    const d=todayStr(), trips=[...S.trips.values()].filter(t=>t.start&&dayDiff(d,t.start)<=7&&dayDiff(t.end||t.start,d)<=0);
+    const list=[], now=Date.now();
+    for(const t of trips){ const items=(await Store.items(t.id)).filter(i=>!i.deleted);
+      for(const e of upcomingEvents(items)){ const fire=e.when-e.lead*60e3; if(fire<=now+30e3) continue;
+        const lead=e.lead>=60?`${e.lead/60} שעות`:`${e.lead} דקות`;
+        list.push({id:remId(t.id+e.key),title:e.flight?`✈ טיסה בעוד ${lead}: ${e.title}`:`בעוד ${lead}: ${e.title}`,body:[hhmm(new Date(e.when)),e.body].filter(Boolean).join(" · "),
+          schedule:{at:new Date(fire).toISOString(),allowWhileIdle:true},smallIcon:"ic_tracking",channelId:REM_CH,extra:{tripId:t.id}}); } }
+    if(list.length){
+      await nat("LocalNotifications","createChannel",{id:REM_CH,name:"תזכורות מהתוכנית",description:"לפני מקום, פריט בסדר היום או טיסה",importance:4,visibility:1}).catch(()=>{});
+      await nat("LocalNotifications","schedule",{notifications:list.slice(0,60)});
+    }
+    await Store.putMeta("reminderIds",list.slice(0,60).map(x=>x.id));
+  }catch(e){ console.error("reminders",e); }
+}
+let remTimer=null; function rescheduleSoon(){ clearTimeout(remTimer); remTimer=setTimeout(scheduleReminders,2000); }
+// "Next in the plan" for the home screen.
+async function nextUp(){
+  const t=activeTrip()||[...S.trips.values()].filter(x=>x.start&&dayDiff(todayStr(),x.start)>=0&&dayDiff(todayStr(),x.start)<=1)[0]; if(!t) return null;
+  const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now();
+  const e=upcomingEvents(items,{days:1}).find(x=>x.when>=now-10*60e3&&!(x.item.kind==="plan"&&x.item.done)); if(!e) return null;
+  return {...e,trip:t,mins:Math.round((e.when-now)/60000)};
+}
+function nextUpHTML(n){
+  if(!n) return "";
+  const m=n.mins, when=m<=0?"עכשיו":m<60?`בעוד ${m} דק׳`:m<24*60?`בעוד ${Math.floor(m/60)} שע׳ ${m%60?`ו-${m%60} דק׳`:""}`:"מחר";
+  const nav=n.item.lat!=null?navLinks(n.item.lat,n.item.lng):"";
+  return `<div class="nextup"><div class="nu-h"><span>הבא בתוכנית</span><b>${esc(when)}</b></div><div class="nu-t">${esc(hhmm(new Date(n.when)))} · ${esc(n.title)}</div>${n.body?`<div class="muted">${esc(n.body)}</div>`:""}<div class="acts">${nav}<button class="lnk" data-trip="${esc(n.trip.id)}">${ico("map")}לטיול</button></div></div>`;
+}
+
+/* ---------- Exact places nearby (OpenStreetMap) ----------
+   Real names of what's within ~150 m — restaurants, attractions, museums, churches, parks, hotels — offered as a
+   title for a new moment or the "are you here?" question. */
+const POI_CACHE=new Map();
+const POI_KIND=t=>t.tourism==="hotel"||t.tourism==="hostel"||t.tourism==="guest_house"?"לינה":t.tourism==="museum"||t.amenity==="museum"?"מוזיאון":t.tourism?"אטרקציה":t.historic?"אתר היסטורי":t.amenity==="restaurant"||t.amenity==="fast_food"?"מסעדה":t.amenity==="cafe"||t.amenity==="ice_cream"?"בית קפה":t.amenity==="bar"||t.amenity==="pub"?"בר":t.amenity==="place_of_worship"?"מקום תפילה":t.leisure?"פארק וטבע":t.amenity==="marketplace"?"שוק":t.shop?"חנות":"מקום";
+async function nearbyPlaces(lat,lng){
+  const k=lat.toFixed(4)+","+lng.toFixed(4); if(POI_CACHE.has(k)) return POI_CACHE.get(k);
+  const a=`(around:150,${lat},${lng})["name"]`;
+  const q=`[out:json][timeout:12];(nwr${a}["tourism"];nwr${a}["historic"];nwr${a}["amenity"~"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|museum|arts_centre|marketplace)$"];nwr${a}["leisure"~"^(park|nature_reserve|garden)$"];nwr${a}["shop"~"^(mall|bakery|gift|chocolate)$"];);out center 30;`;
+  const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"}});
+  if(!r.ok) throw new Error("overpass "+r.status);
+  const j=await r.json(), seen=new Set();
+  const out=(j.elements||[]).map(e=>{ const la=e.lat??e.center?.lat, lo=e.lon??e.center?.lon, t=e.tags||{}; return {name:t["name:he"]||t.name,kind:POI_KIND(t),lat:la,lng:lo,dist:la!=null?hav([lng,lat],[lo,la]):9}; })
+    .filter(p=>p.name&&!seen.has(p.name)&&seen.add(p.name)).sort((a,b)=>a.dist-b.dist).slice(0,8);
+  POI_CACHE.set(k,out); return out;
+}
+// Chips of nearby names under a title field; picking one fills the title (and the place, if empty).
+function mountPlaceSuggest(box,getPos,onPick){
+  let last=null, timer=null;
+  const run=async()=>{ const pos=getPos(); if(!pos||pos.lat==null) { box.innerHTML=""; return; } const k=pos.lat.toFixed(4)+","+pos.lng.toFixed(4); if(k===last) return; last=k;
+    box.innerHTML=`<span class="muted">מחפש מקומות בסביבה…</span>`;
+    try{ const list=await nearbyPlaces(pos.lat,pos.lng); if(k!==last) return;
+      box.innerHTML=list.length?`<span class="muted">מקומות בסביבה:</span>`+list.map((p,i)=>`<button type="button" class="poi" data-i="${i}"><b>${esc(p.name)}</b><small>${esc(p.kind)} · ${Math.round(p.dist*1000)} מ׳</small></button>`).join(""):"";
+      box.querySelectorAll(".poi").forEach(b=>b.onclick=()=>onPick(list[+b.dataset.i])); }
+    catch(e){ box.innerHTML=""; } };
+  return { refresh(){ clearTimeout(timer); timer=setTimeout(run,700); } };
+}
+
 /* ---------- Diagnostics: a small text file (no photos) to find what went wrong with photos and the route ---------- */
 async function diagnostics(){
   const out={app:"travel-journal-diagnostics",version:"1."+WEB_BUILD,at:new Date().toISOString(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone};
@@ -1624,6 +1707,7 @@ function settingsSheet(){
       <div class="f"><span>גיבוי</span><div class="isum"><span>${when?`גיבוי אחרון: <b>${esc(when)}</b> · ${last.trips} טיולים · ${fmtKm((last.bytes||0)/1048576)} MB`:"עוד לא נשמר גיבוי"}</span><span class="muted">נשמר לבד פעם ביום בתיקייה Documents/TravelJournal, ונשאר גם אם מוחקים את האפליקציה.</span>
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
       <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
+      <div class="f"><span>תזכורות</span><label class="switch"><input type="checkbox" id="srem"> <span><b>תזכורות מהתוכנית</b><br><span class="muted">התראה 30 דקות לפני מקום עם שעה, 15 דקות לפני פריט בסדר היום, ו-3 שעות לפני טיסה – גם כשהאפליקציה סגורה.</span></span></label></div>
       <div class="f"><span>סוללה בזמן מעקב</span><div class="powsel" id="spow">
         <label><input type="radio" name="pow" value="precise"><span><b>מדויק</b><small>GPS כל הזמן. מסלול הכי מפורט, הכי הרבה סוללה.</small></span></label>
         <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים. כשעומדים במקום 5 דקות הוא נכבה, ונדלק לבד כשממשיכים.</small></span></label>
@@ -1636,6 +1720,8 @@ function settingsSheet(){
       root.querySelector("#sclose").onclick=closeSheet;
       const dg=root.querySelector("#sdiag"); dg.onclick=async()=>{ dg.disabled=true; dg.textContent="אוסף…"; try{ await sendDiagnostics(); }catch(e){ console.error(e); toast("לא הצלחתי ליצור את הקובץ"); } dg.disabled=false; dg.textContent="שלח נתוני בדיקה"; };
       const pw=Track.power||"balanced"; root.querySelectorAll('[name="pow"]').forEach(r=>{ r.checked=r.value===pw; r.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setPower",{mode:r.value})); toast(r.value==="precise"?"מצב מדויק":r.value==="saver"?"מצב חסכוני מאוד":"מצב מאוזן"); }catch(e){ toast("לא הצלחתי לשנות – צריך את הגרסה החדשה של האפליקציה"); } }; });
+      const sr=root.querySelector("#srem"); Store.getMeta("reminders").then(v=>{ sr.checked=v!==false; }).catch(()=>{ sr.checked=true; });
+      sr.onchange=async()=>{ await Store.putMeta("reminders",sr.checked); if(sr.checked){ try{ await nat("Notify","ensure"); }catch(e){} } await scheduleReminders(); toast(sr.checked?"תזכורות פועלות":"תזכורות כבויות"); };
       const sa=root.querySelector("#sauto"); Store.getMeta("autoTrack").then(v=>{ sa.checked=v!==false; }).catch(()=>{ sa.checked=true; });
       sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ await Store.putMeta("autoStopped",null); autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };
       const bk=root.querySelector("#sbak"); bk.onclick=async()=>{ bk.disabled=true; bk.textContent="מגבה…"; await backupAll({quiet:false}); closeSheet(); };
@@ -1868,8 +1954,10 @@ async function showDwellAsk(){
   const plan=ask.planId?S.items.find(i=>i.id===ask.planId):null, img=assetSrc(plan?.photo);
   openSheet(`<h2>${ask.title?`נראה שאתה ${esc(atName(ask.title))}`:"נראה שעצרת כאן"}</h2>
     ${img?`<img src="${esc(img)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px">`:""}
+    <div class="pois" id="dpoi"></div>
     <p class="muted" style="margin:0">אתה כאן מ-${esc(ask.time)}${ask.place&&ask.place!==ask.title?` · ${esc(ask.place)}`:""}. להוסיף רגע ליומן? אפשר תמונה, חוויה או שניהם, והמיקום כבר שמור.</p>
     <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="dyes">${ico("cam")}כן, הוסף רגע</button><button class="btn ghost" id="dno">לא עכשיו</button></div></div>`, root=>{
+    mountPlaceSuggest(root.querySelector("#dpoi"),()=>({lat:ask.lat,lng:ask.lng}),pl=>{ ask.title=pl.name; root.querySelector("h2").textContent=`נראה שאתה ${atName(pl.name)}`; root.querySelectorAll("#dpoi .poi").forEach(b=>b.classList.toggle("on",b.querySelector("b").textContent===pl.name)); }).refresh();
     root.querySelector("#dno").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet(); };
     root.querySelector("#dyes").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet();
       S.tab="journal"; renderTripBody();
@@ -2165,7 +2253,7 @@ function hereNow(){
 }
 function geoErr(e){ return e?.code===1 ? "אין הרשאת מיקום. אשר גישה למיקום בהגדרות הדפדפן ונסה שוב." : e?.code==="nogeo" ? "המכשיר לא תומך במיקום." : e?.code===3 ? "לא התקבל מיקום בזמן. נסה שוב, רצוי בשטח פתוח." : "לא הצלחתי לקבל מיקום. בדוק שה-GPS דלוק."; }
 function mountLocation(root,init,state){
-  sheetMap=new TripMap(root.querySelector("#pmap"),{onMove:c=>{ if(c){ state.lat=+c.lat.toFixed(6); state.lng=+c.lng.toFixed(6); root.querySelector("#pcoord").textContent=`${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`; if(!state.silent) root.querySelector("#pnone").checked=false; } }});
+  sheetMap=new TripMap(root.querySelector("#pmap"),{onMove:c=>{ if(c){ state.lat=+c.lat.toFixed(6); state.lng=+c.lng.toFixed(6); state.onChange&&state.onChange(); root.querySelector("#pcoord").textContent=`${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`; if(!state.silent) root.querySelector("#pnone").checked=false; } }});
   sheetMap.setData(stopsOf(S.items).filter(s=>s.lat!=null), plansOf(S.items).filter(s=>s.lat!=null), currentTrip(), tracksOf(S.items));
   const ref = init.lat!=null ? {lng:init.lng,lat:init.lat} : (()=>{ const l=stopsOf(S.items).filter(s=>s.lat!=null).pop()||plansOf(S.items).find(s=>s.lat!=null); return l?{lng:l.lng,lat:l.lat}:null; })();
   state.silent=true; if(ref) sheetMap.centerOn(ref, init.lat!=null?60000:700, false); else sheetMap.fit([],{animate:false}); setTimeout(()=>{ state.silent=false; },300);
@@ -2188,12 +2276,14 @@ function stopSheet(item,preset={}){
   openSheet(`<h2>${isNew?"רגע לזכור":"עריכת עצירה"}</h2>
     <div class="f"><span>תמונות</span><div class="thumbs" id="thumbs"></div>
       <label class="filebtn">${ico("cam")}הוסף תמונות<input type="file" id="pfiles" accept="image/*" multiple></label><small id="exifnote">המיקום והשעה נלקחים מהתמונה כשהם שמורים בה.</small></div>
-    <label class="f"><span>כותרת</span><input type="text" id="stitle" value="${esc(it.title||"")}" placeholder="למשל: העיטם הראשון"></label>
+    <label class="f"><span>כותרת</span><input type="text" id="stitle" value="${esc(it.title||"")}" placeholder="למשל: העיטם הראשון"></label><div class="pois" id="spoi"></div>
     <label class="f"><span>מקום</span><input type="text" id="splace" value="${esc(it.place||"")}" placeholder="עיר, אתר או אזור"></label>
     <div class="grid2"><label class="f"><span>תאריך</span><input type="date" id="sdate" value="${esc(it.date||todayStr())}"></label><label class="f"><span>שעה</span><input type="time" id="stime" value="${esc(it.time||"")}"></label></div>
     <label class="f"><span>מה קרה כאן</span><textarea id="stext" placeholder="כמה מילים לזיכרון…">${esc(it.text||"")}</textarea></label>
     ${locationField(it)}${actions(isNew,"מחק עצירה")}`, root=>{
     mountLocation(root,it,loc);
+    const sug=mountPlaceSuggest(root.querySelector("#spoi"),()=>root.querySelector("#pnone").checked?null:loc,pl=>{ root.querySelector("#stitle").value=pl.name; root.querySelectorAll("#spoi .poi").forEach(b=>b.classList.toggle("on",b.querySelector("b").textContent===pl.name)); });
+    loc.onChange=()=>sug.refresh(); sug.refresh();
     const drawThumbs=()=>{ root.querySelector("#thumbs").innerHTML=[...photos.map((a,i)=>`<div class="thumb"><img src="${esc(assetSrc(a))}" alt=""><button type="button" data-rm="o${i}" aria-label="הסר">×</button></div>`),...pending.map((p,i)=>`<div class="thumb"><img src="${p.url}" alt=""><button type="button" data-rm="p${i}" aria-label="הסר">×</button></div>`)].join("");
       root.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ const k=b.dataset.rm; if(k[0]==="o") photos.splice(+k.slice(1),1); else { URL.revokeObjectURL(pending[+k.slice(1)].url); pending.splice(+k.slice(1),1); } drawThumbs(); }); };
     drawThumbs();

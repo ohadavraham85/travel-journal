@@ -694,7 +694,7 @@ class GlobeMap {
     // Draw as soon as the style is parsed — "load" would wait for map tiles, which never come offline.
     const init=()=>{ if(this.ready) return; this.addLayers(); this.ready=true; this.draw(); const q=this.queue; this.queue=[]; q.forEach(f=>f()); };
     m.once("style.load",init); m.once("load",init);
-    m.on("moveend",()=>{ if(this.ready&&Math.abs(m.getZoom()-(this.lastZ??-9))>.2){ this.lastZ=m.getZoom(); this.placeMarkers(); } this.opts.onMove&&this.opts.onMove(this.center()); });
+    m.on("moveend",()=>{ if(this.ready&&Math.abs(m.getZoom()-(this.lastZ??-9))>.1){ this.placeMarkers(); } this.opts.onMove&&this.opts.onMove(this.center()); });
     m.on("zoomend",()=>this.labels());
     m.on("click",e=>{ const f=this.ready&&m.queryRenderedFeatures(e.point,{layers:["plans"]})[0];
       if(f){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank(); });
@@ -726,25 +726,30 @@ class GlobeMap {
     this.placeMarkers();
   }
   // Journal stops as photo markers. Stops that would overlap on screen join one marker with a count; tapping it zooms in.
+  // Every photo is a marker at the place it was taken (stops without photos: one numbered marker). Markers that
+  // would sit on top of each other on screen show as one with a count, and split apart when zooming in.
   placeMarkers(){
     const m=this.m; for(const mk of this.markers) mk.remove(); this.markers=[]; this.lastZ=m.getZoom();
-    const groups=[], R=46, n=this.stops.length;
-    for(let i=n-1;i>=0;i--){ const p=this.stops[i], xy=m.project([p.lng,p.lat]);
+    const pts=[], n=this.stops.length;
+    this.stops.forEach((st,i)=>{ const ph=(st.photos||[]).filter(a=>assetSrc(a));
+      if(!ph.length){ pts.push({lng:st.lng,lat:st.lat,stop:st,i}); return; }
+      for(const a of ph) pts.push({lng:a.lat!=null?a.lng:st.lng,lat:a.lat!=null?a.lat:st.lat,stop:st,i,photo:a,t:a.t||0}); });
+    const groups=[], R=34;
+    for(let k=pts.length-1;k>=0;k--){ const q=pts[k], xy=m.project([q.lng,q.lat]);
       const g=groups.find(g=>Math.hypot(g.x-xy.x,g.y-xy.y)<R);
-      if(g) g.items.push({p,i}); else groups.push({x:xy.x,y:xy.y,items:[{p,i}]}); }
+      if(g) g.items.push(q); else groups.push({x:xy.x,y:xy.y,items:[q]}); }
     for(const g of groups){
-      const top=g.items[0], cnt=g.items.length, last=top.i===n-1;
-      const withPh=g.items.find(x=>x.p.photos?.some(a=>assetSrc(a))), ph=withPh&&withPh.p.photos.find(a=>assetSrc(a));
+      const top=g.items[0], cnt=g.items.length, last=g.items.includes(pts[pts.length-1]);
       const el=document.createElement("div"); el.className="gmk";
-      el.innerHTML=(ph?`<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt=""></div>`:`<div class="mknum${last?" last":""}">${top.i+1}</div>`)
-        +(cnt>1?`<span class="mkcnt">${cnt}</span>`:`<span class="mtip">${esc(top.p.title||top.p.place||"")}</span>`);
+      el.innerHTML=(top.photo?`<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(top.photo))}" alt=""></div>`:`<div class="mknum${last?" last":""}">${top.i+1}</div>`)
+        +(cnt>1?`<span class="mkcnt">${cnt}</span>`:`<span class="mtip">${esc(top.stop.title||top.stop.place||"")}</span>`);
+      const open=q=>this.opts.onMarker&&this.opts.onMarker(q.photo?{...q.stop,photos:[q.photo,...(q.stop.photos||[]).filter(a=>a!==q.photo)]}:q.stop);
       el.addEventListener("click",e=>{ e.stopPropagation();
-        if(cnt===1){ this.opts.onMarker&&this.opts.onMarker(top.p); return; }
-        const pts=g.items.map(x=>[x.p.lng,x.p.lat]); let w=180,s=90,ea=-180,no=-90; for(const q of pts){ w=Math.min(w,q[0]); ea=Math.max(ea,q[0]); s=Math.min(s,q[1]); no=Math.max(no,q[1]); }
-        if(ea-w<1e-4&&no-s<1e-4){ this.opts.onMarker&&this.opts.onMarker(top.p); return; }
-        m.fitBounds([[w,s],[ea,no]],{padding:70,maxZoom:17,duration:700}); });
-      const anchor=ph?withPh.p:top.p;
-      this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([anchor.lng,anchor.lat]).addTo(m)); }
+        if(cnt===1) return open(top);
+        let w=180,s=90,ea=-180,no=-90; for(const q of g.items){ w=Math.min(w,q.lng); ea=Math.max(ea,q.lng); s=Math.min(s,q.lat); no=Math.max(no,q.lat); }
+        if(ea-w<2e-4&&no-s<2e-4||m.getZoom()>=17.5) return open(top);              // the same spot: open it
+        m.fitBounds([[w,s],[ea,no]],{padding:70,maxZoom:18,duration:700}); });
+      this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([top.lng,top.lat]).addTo(m)); }
     this.labels();
   }
   labels(){ this.host.classList.toggle("showlabels",this.m.getZoom()>=13); }

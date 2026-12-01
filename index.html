@@ -1930,6 +1930,8 @@ function clusterPhotos(ph){
     } else cur={photos:[p],anchor:p.pos,flight:false};
     cl.push(cur);
   }
+  // "In the air" needs at least two photos moving at plane speed; a lone far-away photo is just a place.
+  for(const c of cl) if(c.flight&&c.photos.length<2) c.flight=false;
   // Single quick snaps along the road (moving 20+ km/h, outside towns, ≤30 min apart) join into one "בדרך".
   const out=[];
   for(const c of cl){

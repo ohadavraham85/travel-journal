@@ -1861,6 +1861,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [47,"המעקב מתחיל לבד בכל פתיחה של האפליקציה, גם אם עצרת אותו קודם (עצירה ידנית מחזיקה עד הפתיחה הבאה). גם יום לפני הטיול ויום אחריו."],
   [46,"זיהוי מקום כשאתה בתוך מקום גדול (קניון, פארק, מוזיאון, כיכר), וקניונים וחנויות כלבו נוספו לרשימת המקומות."],
   [45,"שינוי התוכנית תוך כדי: חיפוש מקום לפי שם (למשל מלון אחר) כדי להוסיף או להחליף, הצעות של מקומות ליד הסיכה, ולחיצה על נקודה במפה מראה \"מה יש כאן\" להוספה לתוכנית."],
   [44,"\"נראה שאתה ב…\" מגיע אחרי 5 דקות (אפשר 3/5/10 בהגדרות), עם השם המדויק של המקום גם כשהאפליקציה סגורה, וגם במלון ביום."],
@@ -1926,7 +1927,7 @@ function settingsSheet(){
       const sr=root.querySelector("#srem"); Store.getMeta("reminders").then(v=>{ sr.checked=v!==false; }).catch(()=>{ sr.checked=true; });
       sr.onchange=async()=>{ await Store.putMeta("reminders",sr.checked); if(sr.checked){ try{ await nat("Notify","ensure"); }catch(e){} } await scheduleReminders(); toast(sr.checked?"תזכורות פועלות":"תזכורות כבויות"); };
       const sa=root.querySelector("#sauto"); Store.getMeta("autoTrack").then(v=>{ sa.checked=v!==false; }).catch(()=>{ sa.checked=true; });
-      sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ await Store.putMeta("autoStopped",null); autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };
+      sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ manualStop=false; autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };
       const bk=root.querySelector("#sbak"); bk.onclick=async()=>{ bk.disabled=true; bk.textContent="מגבה…"; await backupAll({quiet:false}); closeSheet(); };
       root.querySelector("#sres").onclick=()=>{ closeSheet(); restoreSheet(); };
 
@@ -1984,7 +1985,7 @@ function trackingFor(tripId){ return Track.on && Track.tripId===tripId; }
 const listen = (event,fn) => window.Capacitor.nativeCallback("Tracker","addListener",{eventName:event},fn);
 async function syncTrackState(s){
   s = s || await nat("Tracker","status").catch(()=>null); if(!s) return;
-  if(Track.on && !s.on) Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped from the notification: don't restart today
+  if(Track.on && !s.on) manualStop=true;   // stopped from the notification: not again until the app is opened again
   Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0, still:!!s.still, power:s.power||"balanced", moveAlerts:s.moveAlerts!==false, dwellMin:s.dwellMin||5});
   refreshTrackUI();
 }
@@ -2057,19 +2058,21 @@ async function startTracking(tripId,{auto=false}={}){
   }
 }
 async function stopTracking({auto=false}={}){
-  if(!auto) await Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped by hand: stays off until tomorrow
+  if(!auto) manualStop=true;   // stopped by hand: stays off until the app is opened again
   try{ await syncTrackState(await nat("Tracker","stop")); }catch(e){ console.error(e); }
   await ingestTrack(); await Store.putMeta("tracking",null);
   toast("המעקב נעצר");
 }
 // During a trip (today between its dates) tracking starts by itself when the app opens, like navigation apps do —
 // unless it was stopped by hand today or turned off in the settings.
+function trackTrip(){ const d=todayStr(); return activeTrip()||[...S.trips.values()].filter(t=>t.start&&dayDiff(t.start,d)>=-1&&dayDiff(d,t.end||t.start)>=-1).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }   // a day before / after counts too
+var manualStop=false, hiddenAt=0;   // stopped by hand in this run of the app; the next open starts again
 function activeTrip(){ const d=todayStr(); return [...S.trips.values()].filter(t=>t.start&&dayDiff(t.start,d)>=0&&dayDiff(d,t.end||t.start)>=0).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }
 async function autoTrack(){
   if(!NATIVE||Track.on) return;
   if((await Store.getMeta("autoTrack").catch(()=>null))===false) return;
-  if((await Store.getMeta("autoStopped").catch(()=>null))===todayStr()) return;
-  const t=activeTrip(); if(!t) return;
+  if(manualStop) return;
+  const t=trackTrip(); if(!t) return;
   const p=await nat("Tracker","perms").catch(()=>null);
   if(!p?.granted){ if(await Store.getMeta("autoAsked").catch(()=>null)) return; await Store.putMeta("autoAsked",1); }   // ask for location once, not on every open
   await startTracking(t.id,{auto:true});
@@ -2087,7 +2090,8 @@ async function resumeTracking(){
   sendPlaces(t.id);
   if(!Track.running) startTracking(t.id);          // after a reboot or if Android stopped it: continue now that the app is open
 }
-if(NATIVE) document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ syncTrackState().then(()=>{ if(!Track.on) autoTrack(); }); ingestTrack(); setTimeout(showDwellAsk,600); if(Track.on&&!Track.running&&Track.tripId) startTracking(Track.tripId); } });
+if(NATIVE) document.addEventListener("visibilitychange",()=>{ if(document.hidden){ hiddenAt=Date.now(); return; } if(hiddenAt&&Date.now()-hiddenAt>30*60e3) manualStop=false;   /* away for a while = a new open */
+  if(!document.hidden){ syncTrackState().then(()=>{ if(!Track.on) autoTrack(); }); ingestTrack(); setTimeout(showDwellAsk,600); if(Track.on&&!Track.running&&Track.tripId) startTracking(Track.tripId); } });
 function trackChip(t){
   const on=trackingFor(t.id), bad=on&&(Track.err||!Track.running);
   return `<button class="chip glass trk ${on?(bad?"bad":"on"):""}" id="ttrack" aria-label="מעקב מסלול">${on?`<i class="dot"></i>${bad?"המעקב נעצר":"מעקב פעיל"}`:`${ico("here")}מעקב`}</button>`;

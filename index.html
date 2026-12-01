@@ -127,10 +127,12 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .mk{background:none;border:0}
 .map.globe{z-index:0;direction:ltr;background:#0E1A24}
 .map.globe .maplibregl-ctrl-attrib{font-size:10px}
-.gmk{cursor:pointer}   /* no position here: MapLibre places markers with position:absolute */
+/* Map markers position themselves exactly like MapLibre's own .maplibregl-marker (absolute at 0,0 + its transform),
+   so they stay put even if the library's stylesheet is missing — never position:relative, which stacks them. */
+.gmk,.medot{position:absolute;top:0;left:0;will-change:transform;cursor:pointer}
 .gmk .mtip{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;display:none}
 .map.showlabels .gmk .mtip{display:block}
-.medot{width:22px;height:22px;border-radius:50%;background:#2F7BE5;border:3px solid #fff;box-shadow:0 1px 6px #0006;position:relative}
+.medot{width:22px;height:22px;border-radius:50%;background:#2F7BE5;border:3px solid #fff;box-shadow:0 1px 6px #0006}
 .medot i{position:absolute;inset:-12px;border-radius:50%;background:#2f7be533}
 @media (prefers-reduced-motion:no-preference){.medot i{animation:mepulse 2s ease-out infinite}@keyframes mepulse{0%{transform:scale(.5);opacity:1}100%{transform:scale(1.4);opacity:0}}}
 .gmk .mkcnt{position:absolute;top:-6px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--accent);color:#fff;font:700 12px var(--f-body);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px #0004}
@@ -1582,6 +1584,33 @@ function restoreSheet(){
   });
 }
 
+/* ---------- Diagnostics: a small text file (no photos) to find what went wrong with photos and the route ---------- */
+async function diagnostics(){
+  const out={app:"travel-journal-diagnostics",version:"1."+WEB_BUILD,at:new Date().toISOString(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone};
+  const call=(pl,m,o)=>NATIVE?nat(pl,m,o):Promise.reject(new Error("web"));
+  out.gallery=await call("Gallery","status").catch(e=>({error:String(e?.message||e)}));
+  out.tracker=await call("Tracker","status").catch(()=>null);
+  out.mapCss=!!document.querySelector('link[href*="maplibre-gl.css"]')&&[...document.styleSheets].some(x=>{ try{ return [...x.cssRules].some(r=>String(r.selectorText||"").includes("maplibregl-marker")); }catch(e){ return false; } });
+  out.map={kind:S.map?.constructor?.name||null,markers:S.map?.markers?.length??null,stops:S.map?.stops?.length??null,webgl:webglOK()};
+  out.galleryState=await galleryState().catch(()=>null);
+  const t=currentTrip()||activeTrip()||[...S.trips.values()][0]; if(!t) return out;
+  out.trip={id:t.id,name:t.name,start:t.start,end:t.end};
+  const items=(await Store.items(t.id)).filter(i=>!i.deleted);
+  out.stops=stopsOf(items).map(s=>({id:s.id,title:s.title,date:s.date,time:s.time,lat:s.lat,lng:s.lng,auto:!!s.auto,transit:!!s.transit,edited:!!s.edited,text:!!s.text,photos:(s.photos||[]).map(a=>({name:a.name,t:a.t?new Date(a.t).toISOString():null,lat:a.lat,lng:a.lng}))}));
+  out.tracks=tracksOf(items).map(x=>({date:x.date,points:x.pts.length}));
+  out.plans=plansOf(items).filter(p=>p.lat!=null).map(p=>({title:p.title,date:p.date,lat:p.lat,lng:p.lng,done:!!p.done}));
+  try{ const since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
+    const r=await call("Gallery","list",{since,until,limit:1000});
+    out.galleryList=(r.photos||[]).map(p=>({name:p.name,taken:p.taken?new Date(p.taken).toISOString():null,hasTaken:p.hasTaken,exif:p.exif||null,lat:p.lat??null,lng:p.lng??null})); }catch(e){ out.galleryList={error:String(e?.message||e)}; }
+  for(const k of ["rebuilt1:"+t.id,"regroup1","dedupe1","galleryDone"]) out[k]=await Store.getMeta(k).then(v=>Array.isArray(v)?v.length:v).catch(()=>null);
+  return out;
+}
+async function sendDiagnostics(){
+  const d=await diagnostics(), blob=new Blob([JSON.stringify(d,null,1)],{type:"application/json"});
+  if(NATIVE) return shareNative(blob,"travel-journal-diagnostics.json","נתוני בדיקה");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="travel-journal-diagnostics.json"; document.body.append(a); a.click(); a.remove();
+}
+
 /* ---------- Settings (home screen) ---------- */
 function settingsSheet(){
   Promise.all([Store.getMeta("lastBackup").catch(()=>null)]).then(([last])=>{
@@ -1595,10 +1624,12 @@ function settingsSheet(){
         <label><input type="radio" name="pow" value="balanced"><span><b>מאוזן (מומלץ)</b><small>GPS רק כשזזים. כשעומדים במקום 5 דקות הוא נכבה, ונדלק לבד כשממשיכים.</small></span></label>
         <label><input type="radio" name="pow" value="saver"><span><b>חסכוני מאוד</b><small>נקודה בערך כל 45 שניות בתנועה, ובדיקה פעם ב-10 דקות במנוחה. מסלול פחות מדויק.</small></span></label>
       </div></div>
+      <div class="f"><span>בעיה?</span><div class="isum"><span class="muted">יוצר קובץ טקסט קטן (בלי התמונות עצמן) עם הזמן והמקום של התמונות ושל העצירות, כדי למצוא תקלות. שומרים אותו בגוגל דרייב.</span><span><button class="btn ghost small" id="sdiag">שלח נתוני בדיקה</button></span></div></div>
       <div class="f"><span>עדכונים</span>
         <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
       <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
       root.querySelector("#sclose").onclick=closeSheet;
+      const dg=root.querySelector("#sdiag"); dg.onclick=async()=>{ dg.disabled=true; dg.textContent="אוסף…"; try{ await sendDiagnostics(); }catch(e){ console.error(e); toast("לא הצלחתי ליצור את הקובץ"); } dg.disabled=false; dg.textContent="שלח נתוני בדיקה"; };
       const pw=Track.power||"balanced"; root.querySelectorAll('[name="pow"]').forEach(r=>{ r.checked=r.value===pw; r.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setPower",{mode:r.value})); toast(r.value==="precise"?"מצב מדויק":r.value==="saver"?"מצב חסכוני מאוד":"מצב מאוזן"); }catch(e){ toast("לא הצלחתי לשנות – צריך את הגרסה החדשה של האפליקציה"); } }; });
       const sa=root.querySelector("#sauto"); Store.getMeta("autoTrack").then(v=>{ sa.checked=v!==false; }).catch(()=>{ sa.checked=true; });
       sa.onchange=async()=>{ await Store.putMeta("autoTrack",sa.checked); if(sa.checked){ await Store.putMeta("autoStopped",null); autoTrack(); } toast(sa.checked?"מעקב אוטומטי פועל":"מעקב אוטומטי כבוי"); };

@@ -335,7 +335,8 @@ textarea{min-height:90px;resize:vertical}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
 .livebar{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;border:0;border-radius:14px;padding:11px 14px;background:var(--olive);color:#fff;font:inherit;text-align:start}
-.livebar span{flex:1;min-width:0}
+.livebar span{flex:1;min-width:0;display:grid;line-height:1.3}
+.livebar small{font-size:.8rem;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .livebar svg{width:18px;height:18px;transform:scaleX(-1)}
 .livebar .dot{width:9px;height:9px;border-radius:50%;background:#fff;flex:none}
 @media (prefers-reduced-motion:no-preference){.livebar .dot{animation:trkblink 1.6s ease-in-out infinite}}
@@ -829,6 +830,7 @@ async function boot(){
   S.ready=true;
   window.addEventListener("hashchange", route); route();
   resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000);
+    Store.getMeta("dedupe1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await dedupePhotos(id).catch(()=>0); await Store.putMeta("dedupe1",1); if(n&&S.itemsFor) loadItems(); });
     Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
     // Opened empty (new install) but a backup exists on the phone: offer to bring everything back.
     if(!S.trips.size) nat("Filesystem","stat",{path:BACKUP_FILE,directory:"DOCUMENTS"}).then(()=>{ if(!S.trips.size&&!$("#scrim")) restoreSheet(); }).catch(()=>{}); }
@@ -953,7 +955,7 @@ function homeHTML(){
   const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button><button class="lnk" data-settings>${ico("gear")}הגדרות</button>`:""}</div>`;
   const feat=upcoming[0];
   const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
-  const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${esc(lt.name)}</b> · ${Track.running?"המעקב רושם את המסלול":"המעקב נעצר – לחץ להמשך"}${Track.kmToday?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</span>${ico("back")}</button>` : "";
+  const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${Track.running?"מעקב פעיל":"המעקב נעצר – לחץ להמשך"}${Track.kmToday>=.1?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</b><small>${esc(lt.name)}</small></span>${ico("back")}</button>` : "";
   let html=top+apkBanner+live+`<div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
   if(feat){
@@ -1825,6 +1827,29 @@ function posFromTrack(items,date,sec){
   let best=null, bd=900; for(const p of tr.pts){ const d=Math.abs(p[2]-sec); if(d<bd){ bd=d; best=p; } }  // within 15 minutes
   return best?{lat:best[1],lng:best[0]}:null;
 }
+// Photos that got into the journal although they weren't taken during the trip (an older app version counted the
+// day a file reached the phone): take them out of the automatic stops, and drop a stop left empty with nothing written.
+async function dropStrays(trip,names){
+  if(!names.length) return 0;
+  const bad=new Set(names), items=(await Store.items(trip.id)).filter(i=>!i.deleted&&i.kind==="stop"&&i.auto), now=Date.now(), out=[];
+  for(const s of items){ const keep=(s.photos||[]).filter(a=>!bad.has(String(a.name||"").toLowerCase())); if(keep.length===(s.photos||[]).length) continue;
+    if(!keep.length&&!s.text) out.push({id:s.id,kind:"stop",createdAt:s.createdAt,updatedAt:now,deleted:true});
+    else { const c={...s,photos:keep,updatedAt:now}; delete c.tripId; out.push(c); } }
+  if(!out.length) return 0;
+  await Store.putItems(trip.id,out); await touchTrip(trip); if(S.itemsFor===trip.id) loadItems();
+  toast(`הוצאתי מהיומן תמונות שלא צולמו בטיול (${out.length} עצירות תוקנו)`,4000);
+  return out.length;
+}
+// Two gallery scans running at once could add the same photo twice: keep its first copy only.
+async function dedupePhotos(tripId){
+  const items=(await Store.items(tripId)).filter(i=>!i.deleted&&i.kind==="stop").sort(byWhen), seen=new Set(), now=Date.now(), out=[];
+  for(const s of items){ const ph=s.photos||[], keep=ph.filter(a=>{ const k=String(a.name||"").toLowerCase(); if(!s.auto||!k) return true; if(seen.has(k)) return false; seen.add(k); return true; });
+    if(keep.length===ph.length) continue;
+    if(!keep.length&&!s.text) out.push({id:s.id,kind:"stop",createdAt:s.createdAt,updatedAt:now,deleted:true});
+    else { const c={...s,photos:keep,updatedAt:now}; delete c.tripId; out.push(c); } }
+  if(out.length){ await Store.putItems(tripId,out); const t=S.trips.get(tripId); if(t) await touchTrip(t); }
+  return out.length;
+}
 function markTransit(stop){ if(!stop.transit&&stop.auto){ stop.transit=true; if(!stop.text) stop.title="בדרך"+(stop.place?` · ${stop.place}`:""); } }
 // Stops made by the gallery before photos were grouped: merge neighbours by the same rule (only untouched ones, without text).
 async function regroupAutoStops(tripId){
@@ -1850,8 +1875,9 @@ async function regroupAutoStops(tripId){
 }
 async function scanGallery(){
   if(!NATIVE || Gal.busy || document.hidden) return;
-  const st=await galleryState(); if(!st?.on) return;
-  Gal.busy=true; let added=0;
+  Gal.busy=true;                                           // claimed before any await: two scans at once would add photos twice
+  const st=await galleryState(); if(!st?.on){ Gal.busy=false; return; }
+  let added=0;
   try{
     const today=todayStr(), done=new Set((await Store.getMeta("galleryDone"))||[]);
     // Trips happening now or that ended in the last month.
@@ -1859,7 +1885,12 @@ async function scanGallery(){
     for(const t of trips){
       const since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
       let res; try{ res=await nat("Gallery","list",{since,until,limit:400}); }catch(e){ if(e?.code==="NOT_AUTHORIZED") await Store.putMeta("autoPhotos",{on:false}); throw e; }
-      const fresh=(res.photos||[]).filter(p=>!done.has(p.id)).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
+      // The real capture time: the camera's EXIF time, else MediaStore's DATE_TAKEN. A file that only has the time it
+      // reached the phone (sent to you, downloaded) wasn't taken on this trip and stays out.
+      const listed=res.photos||[];
+      for(const p of listed){ const e=exifTime(p.exif); p.real = e ?? (p.hasTaken===false ? null : p.taken); p.ok = p.real!=null && p.real>=since && p.real<=until; if(p.ok) p.taken=p.real; }
+      await dropStrays(t,listed.filter(p=>p.hasTaken!==undefined&&!p.ok).map(p=>String(p.name||"").toLowerCase()));
+      const fresh=listed.filter(p=>p.ok&&!done.has(p.id)).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
       let prev=null;   // the stop the previous photo went to, with its time and position
       const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map();
       const have=new Set(items.filter(i=>i.kind==="stop").flatMap(s=>(s.photos||[]).map(a=>String(a.name||"").toLowerCase())));

@@ -125,29 +125,35 @@ public class GalleryPlugin extends Plugin {
                 String bucket = c.getString(iBucket);
                 if (bucket != null && SKIP.matcher(bucket).matches()) continue;
                 long id = c.getLong(iId);
-                long taken = c.isNull(iTaken) ? 0 : c.getLong(iTaken);
-                if (taken <= 0) taken = c.getLong(iAdded) * 1000L;
-                if (taken < since || taken > until) continue;
+                // DATE_TAKEN is the capture time; without it, only DATE_ADDED (when the file reached the phone —
+                // e.g. a photo someone sent, or one downloaded from the cloud), which must not count as "taken".
+                boolean hasTaken = !c.isNull(iTaken) && c.getLong(iTaken) > 0;
+                long taken = hasTaken ? c.getLong(iTaken) : c.getLong(iAdded) * 1000L;
 
                 JSObject p = new JSObject();
                 p.put("id", String.valueOf(id));
                 p.put("taken", taken);
+                p.put("hasTaken", hasTaken);
                 p.put("name", c.getString(iName));
-                if (locate) {
-                    Uri uri = ContentUris.withAppendedId(coll, id);
-                    if (Build.VERSION.SDK_INT >= 29) uri = MediaStore.setRequireOriginal(uri);
-                    try (InputStream in = cr.openInputStream(uri)) {
-                        if (in != null) {
-                            float[] ll = new float[2];
-                            if (new ExifInterface(in).getLatLong(ll) && !(ll[0] == 0f && ll[1] == 0f)) {
-                                p.put("lat", (double) ll[0]);
-                                p.put("lng", (double) ll[1]);
-                            }
+                Uri uri = ContentUris.withAppendedId(coll, id);
+                if (locate && Build.VERSION.SDK_INT >= 29) uri = MediaStore.setRequireOriginal(uri);
+                try (InputStream in = cr.openInputStream(uri)) {
+                    if (in != null) {
+                        ExifInterface ex = new ExifInterface(in);
+                        // The camera's own capture time (local, "yyyy:MM:dd HH:mm:ss"): the most reliable date.
+                        String dto = ex.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
+                        if (dto != null) p.put("exif", dto);
+                        float[] ll = new float[2];
+                        if (locate && ex.getLatLong(ll) && !(ll[0] == 0f && ll[1] == 0f)) {
+                            p.put("lat", (double) ll[0]);
+                            p.put("lng", (double) ll[1]);
                         }
-                    } catch (Exception ignored) {
-                        // No location for this one; the journal can still place it from the GPS track.
                     }
+                } catch (Exception ignored) {
+                    // No metadata for this one; the journal can still place it from the GPS track.
                 }
+                // The window is checked in the journal against the real capture time; keep anything added since.
+                if (taken > until && !p.has("exif")) continue;
                 out.put(p);
             }
         } catch (Exception e) {

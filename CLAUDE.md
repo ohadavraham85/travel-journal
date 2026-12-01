@@ -15,6 +15,7 @@
 - מספר הגרסה הוא `1.<run_number>` של GitHub Actions. בודקים אותו ב-
   https://github.com/ohadavraham85/travel-journal/releases/download/android-latest/version.json
   (`web` = הגרסה, `minApk` = מאיזו גרסה צריך התקנה ידנית).
+- **בכל שחרור מוסיפים שורה בעברית בראש `CHANGELOG` ב-`index.html`**, עם מספר הגרסה הבאה (מספר ההרצה הבא של GitHub Actions). השורה מוצגת לאוהד בחלון "מה חדש".
 - שינוי רק ב-`index.html` מגיע לטלפון לבד. שינוי ב-Java, בהרשאות, באייקונים או בתוספים דורש התקנה ידנית.
 
 ## משימות פתוחות

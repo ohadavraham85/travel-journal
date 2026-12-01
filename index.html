@@ -214,6 +214,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .lnk{display:inline-flex;align-items:center;gap:5px;font-weight:600;font-size:.85rem;text-decoration:none;color:var(--ink);background:#fff;border-radius:999px;padding:6px 12px;border:1px solid var(--line)}
 .lnk svg{width:14px;height:14px}
 .lnk.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.lnk.nav{color:var(--accent);border-color:#e0a070}
 
 .jday{margin-top:24px}
 .jhead{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;flex-wrap:wrap}
@@ -377,6 +378,10 @@ function rangeText(t){ if(!t.start) return "בלי תאריכים"; if(!t.end||t
 function hav(a,b){ const R=6371,r=Math.PI/180; const dLa=(b[1]-a[1])*r, dLo=(b[0]-a[0])*r; const x=Math.sin(dLa/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
 const fmtKm = n => n<10 ? n.toFixed(1) : Math.round(n).toLocaleString("he-IL");
 const gmaps = (lat,lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+// Navigation to a place: Waze or Google Maps (on the phone each link opens its app, straight into driving directions).
+const wazeNav = (lat,lng) => `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+const gmapsNav = (lat,lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+const navLinks = (lat,lng,cls="lnk") => `<a class="${cls} nav" href="${wazeNav(lat,lng)}" target="_blank" rel="noopener">${ico("waze")}Waze</a><a class="${cls} nav" href="${gmapsNav(lat,lng)}" target="_blank" rel="noopener">${ico("map")}גוגל מפות</a>`;
 function parseCoords(s){
   if(!s) return null; try{ s=decodeURIComponent(s); }catch(e){}
   const m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || s.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || s.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
@@ -385,6 +390,7 @@ function parseCoords(s){
 const DAYC = ["#C2620F","#4F7A3A","#8C6D3F","#2E7D6B","#B5473A","#9A7B12","#35633B"];
 const dayColor = (t, date) => { if(!date||!t?.start) return "#8F8B74"; const n=dayDiff(t.start,date); return DAYC[((n%7)+7)%7]; };
 const ICONS = {
+  waze:'<path d="M12 3.5c4.7 0 8.5 3.2 8.5 7.4 0 2.6-1.5 4.6-3.6 5.8.1.4.1.8.1 1.2a2 2 0 11-3.8-.9c-.4.1-.8.1-1.2.1-.6 0-1.2 0-1.8-.1a2 2 0 11-3.8.6c0-.3.1-.6.2-.8C5 15.7 3.5 13.9 3.5 11.5c0-4.6 3.8-8 8.5-8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9.5" cy="10" r="1" fill="currentColor"/><circle cx="14.5" cy="10" r="1" fill="currentColor"/><path d="M9.5 13c1.4 1.2 3.6 1.2 5 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   layers:'<path d="M12 3l9 5-9 5-9-5 9-5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>',
   back:'<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   gear:'<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
@@ -1034,7 +1040,7 @@ function showPop(p){
   const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#B8531A" : dayColor(t,p.date);
   const img0 = p.kind==="stop" ? p.photos?.[0] : p.photo; const img=assetSrc(img0);
   const n = p.date&&t.start ? dayDiff(t.start,p.date)+1 : null;
-  box.innerHTML=`<div class="mpop ${img?"":"noimg"}" style="--c:${c}">${img?`<img src="${esc(img)}" alt="">`:""}<div class="b"><h4>${esc(p.title||p.place||"")}</h4><div class="tags"><span class="tag t">${p.kind==="stop"?"ביומן":esc(PLAN_TYPES[p.type]||"")}</span>${n>0?`<span class="tag">יום ${n}</span>`:""}</div><div class="acts"><a class="lnk go" href="${gmaps(p.lat,p.lng)}" target="_blank" rel="noopener">${ico("map")}גוגל מפות</a><button class="lnk" id="popgo">לפרטים</button></div></div><button class="x" aria-label="סגור">×</button></div>`;
+  box.innerHTML=`<div class="mpop ${img?"":"noimg"}" style="--c:${c}">${img?`<img src="${esc(img)}" alt="">`:""}<div class="b"><h4>${esc(p.title||p.place||"")}</h4><div class="tags"><span class="tag t">${p.kind==="stop"?"ביומן":esc(PLAN_TYPES[p.type]||"")}</span>${n>0?`<span class="tag">יום ${n}</span>`:""}</div><div class="acts">${navLinks(p.lat,p.lng)}<button class="lnk" id="popgo">לפרטים</button></div></div><button class="x" aria-label="סגור">×</button></div>`;
   box.querySelector(".x").onclick=e=>{ e.stopPropagation(); box.innerHTML=""; };
   box.querySelector("#popgo").onclick=()=>{ S.tab = p.kind==="stop"?"journal":"plan"; renderTripBody(); setTimeout(()=>{ const el=document.getElementById("it-"+p.id); if(el) el.scrollIntoView({behavior:"smooth",block:"center"}); },60); };
 }
@@ -1080,7 +1086,7 @@ function renderPlan(p,t){
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
        <h4>${esc(x.title)}</h4>${x.text?`<p class="clamp">${esc(x.text)}</p>${x.text.length>140?`<button class="more" data-more>עוד</button>`:""}`:""}
-       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button><a class="lnk" href="${gmaps(x.lat,x.lng)}" target="_blank" rel="noopener">${ico("map")}גוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-edit="${esc(x.id)}">עריכה</button>`:""}</div></div></article>`; });
+       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-edit="${esc(x.id)}">עריכה</button>`:""}</div></div></article>`; });
     html+=`</div></section>`;
   }
   p.innerHTML=html; bindCommon(p);
@@ -1106,7 +1112,7 @@ function renderJournal(p,t){
       html+=`<article class="stop" id="it-${esc(s.id)}">${show.length?`<div class="mosaic ${show.length===1?"one":""}">${show.map((a,j)=>`<button data-lb="${esc(s.id)}:${j}" aria-label="הגדל תמונה"><img src="${esc(assetSrc(a))}" alt="" loading="lazy"></button>`).join("")}</div>`:""}
         <div class="b"><div class="tags">${s.time?`<span class="tag">${esc(s.time)}</span>`:""}${s.place&&s.title?`<span class="tag">${esc(s.place)}</span>`:""}${ph.length>3?`<span class="tag">${ico("cam")}${ph.length} תמונות</span>`:""}</div>
         <h4>${esc(s.title||s.place||"עצירה")}</h4>${s.text?`<p style="margin:0;white-space:pre-wrap">${esc(s.text)}</p>`:""}
-        <div class="acts">${s.lat!=null?`<button class="lnk" data-onmap="${esc(s.id)}">${ico("visit")}על המפה</button>`:""}${S.canWrite?`<button class="lnk" data-edit="${esc(s.id)}">עריכה</button>`:""}</div></div></article>`;
+        <div class="acts">${s.lat!=null?`<button class="lnk" data-onmap="${esc(s.id)}">${ico("visit")}על המפה</button>${navLinks(s.lat,s.lng)}`:""}${S.canWrite?`<button class="lnk" data-edit="${esc(s.id)}">עריכה</button>`:""}</div></div></article>`;
       prev=s;
     }
     html+=`</div>`;

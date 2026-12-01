@@ -1599,7 +1599,8 @@ function settingsSheet(){
 /* ---------- Android app (Capacitor) bridge. In a browser NATIVE is false and none of this runs. ---------- */
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Update channel: "latest" = released versions; "preview" = every change first (the settings switch), same app and data.
-const CHANNEL = (()=>{ try{ return localStorage.getItem("tj-channel") || window.CHANNEL || "latest"; }catch(e){ return window.CHANNEL || "latest"; } })();
+// Released versions unless test versions were switched on by hand — even in an app installed from a test build.
+const CHANNEL = (()=>{ try{ return localStorage.getItem("tj-channel") || "latest"; }catch(e){ return "latest"; } })();
 const BUNDLE_CHANNEL = window.CHANNEL || "latest";          // the channel the running code was built for
 function setChannel(c){ try{ localStorage.setItem("tj-channel",c); }catch(e){} }
 const APK_URL = `https://github.com/ohadavraham85/travel-journal/releases/download/android-${CHANNEL}/travel-journal.apk`;

@@ -337,6 +337,9 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
+.verline{display:block;margin:18px auto 0;border:0;background:none;color:var(--muted);font:inherit;font-size:.85rem;text-decoration:underline}
+.clog{display:grid;gap:8px}.clv{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:baseline;background:var(--bg2);border-radius:12px;padding:8px 12px}
+.clv b{color:var(--accent)}
 .nextup{margin-top:10px;background:#fff;border:1px solid var(--line);border-inline-start:5px solid var(--accent);border-radius:14px;padding:12px 14px;display:grid;gap:3px;box-shadow:var(--shadow)}
 .nextup .nu-h{display:flex;justify-content:space-between;align-items:baseline}.nextup .nu-h span{color:var(--muted);font-weight:600;font-size:.85rem}.nextup .nu-h b{color:var(--accent)}
 .nextup .nu-t{font-weight:700;font-size:1.05rem}.nextup .acts{margin-top:4px}
@@ -853,7 +856,7 @@ async function boot(){
   await loadTrips(); await loadRoads();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000); setTimeout(scheduleReminders,5000);
+  resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(showWhatsNewOnce,3000); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000); setTimeout(scheduleReminders,5000);
     Store.getMeta("dedupe1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await dedupePhotos(id).catch(()=>0); await Store.putMeta("dedupe1",1); if(n&&S.itemsFor) loadItems(); });
     Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
     setTimeout(()=>repairJournal3().catch(e=>console.error("repair3",e)),3000);
@@ -987,6 +990,7 @@ function render(){
   app.querySelectorAll("[data-import]").forEach(b=>b.onclick=importSheet);
   app.querySelectorAll("[data-restore]").forEach(b=>b.onclick=restoreSheet);
   app.querySelectorAll("[data-settings]").forEach(b=>b.onclick=settingsSheet);
+  app.querySelectorAll("[data-whatsnew]").forEach(b=>b.onclick=()=>whatsNewSheet(0));
   nextUp().then(n=>{ const box=$("#nextup"); if(!box||S.view.name!=="home") return; box.innerHTML=nextUpHTML(n); box.querySelectorAll("[data-trip]").forEach(b=>b.onclick=()=>go("trip",b.dataset.trip)); }).catch(()=>{});
 }
 function coverHTML(t){ return t.cover&&assetSrc(t.cover) ? `<img src="${esc(assetSrc(t.cover))}" alt="" loading="lazy">` : coverArt(t); }
@@ -999,6 +1003,7 @@ function homeHTML(){
   const top=`<div class="wrap"><div class="topbar"><div class="logo">${logoSvg()}<span>יומן מסעות</span></div>${CHANNEL==="preview"?`<span class="chip" style="background:var(--olive);color:#fff;border-color:transparent">גרסת בדיקה</span>`:""}</div>`;
   if(!S.ready) return top+`<div class="loading">אוסף את הטיולים…</div></div>`;
   const apkBanner = S.apkUpdate ? `<a class="isum" href="${APK_URL}" style="margin-top:12px;text-decoration:none;color:var(--ink)"><b>${ico("down")} יש גרסה חדשה של האפליקציה</b><span class="muted">העדכון הזה צריך התקנה (פעם אחת). לחץ כדי להוריד, ואז "עדכן". הנתונים נשמרים.</span></a>` : "";
+  const verLine=`<button class="verline" data-whatsnew>גרסה 1.${WEB_BUILD||"?"} · מה חדש</button>`;
   const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button><button class="lnk" data-settings>${ico("gear")}הגדרות</button>`:""}</div>`;
   const feat=upcoming[0];
   const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
@@ -1015,7 +1020,7 @@ function homeHTML(){
   const newCard = S.canWrite ? `<button class="pc newcard" data-new>${ico("plus")}טיול חדש</button>` : "";
   html+=`<div class="sec"><h3>${rest.length?"עוד טיולים בדרך":"הטיול הבא"}</h3></div><div class="cards">${rest.map(card).join("")}${newCard}</div>`;
   if(past.length) html+=`<div class="sec"><h3>טיולים שהיו</h3></div><div class="cards">${past.map(card).join("")}</div>`;
-  return html+tools+`</div>`;
+  return html+tools+verLine+`</div>`;
 }
 function logoSvg(){ return `<svg width="40" height="40" viewBox="-180 -180 360 360" aria-hidden="true"><defs><clipPath id="lg"><circle r="112"/></clipPath></defs><circle r="156" fill="none" stroke="#D9661C" stroke-width="12"/><circle r="112" fill="#BFD4DE"/><g clip-path="url(#lg)" fill="#A9BF8C"><path d="M-120 -40c20-30 55-48 80-40s30 30 55 26 30-40 60-40 50 20 60 10v-60h-260z"/><path d="M-60 10c25-10 45 0 50 25s-10 45-30 55-15 40-35 30-15-50-5-70 0-30 20-40z"/><path d="M30 20c30-8 60 5 70 30s-5 50-35 55-45-20-50-40 0-40 15-45z"/></g><circle r="112" fill="none" stroke="#D9661C" stroke-width="8"/><path d="M0 -172L28 0H-28Z" fill="#D9661C"/><path d="M0 172L28 0H-28Z" fill="#27291F"/><circle r="14" fill="#FAF8F2" stroke="#27291F" stroke-width="5"/></svg>`; }
 function coverArt(t){
@@ -1723,6 +1728,39 @@ async function sendDiagnostics(){
   const d=await diagnostics(), blob=new Blob([JSON.stringify(d,null,1)],{type:"application/json"});
   if(NATIVE) return shareNative(blob,"travel-journal-diagnostics.json","נתוני בדיקה");
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="travel-journal-diagnostics.json"; document.body.append(a); a.click(); a.remove();
+}
+
+/* ---------- Version and "what's new" ----------
+   The version is on the home screen; after an update the changes since the last version seen open once. */
+const CHANGELOG=[
+  [40,"מספר הגרסה מופיע במסך הבית, וחלון \"מה חדש\" שנפתח אחרי כל עדכון."],
+  [39,"התראה קופצת כשמתחילים לזוז וכשעוצרים (אפשר לכבות בהגדרות)."],
+  [38,"חיסכון בסוללה: חיישן התנועה מכבה את ה-GPS כשעוצרים, מצב לילה, ופחות נקודות בכביש מהיר."],
+  [36,"תזכורות מהתוכנית (חצי שעה לפני מקום, שלוש שעות לפני טיסה), הצעות לשמות של מקומות בסביבה, ו\"הבא בתוכנית\" במסך הבית."],
+  [35,"קו המסלול עובר בין מקומות מהתוכנית שביקרתם, גם בימים בלי GPS."],
+  [34,"התמונות ממוינות לפי שעת הצילום האמיתית; עצירה אחת ללינה; אפשר להעביר תמונות בין עצירות."],
+  [33,"תמונות כבר לא \"נתקעות\" במקום של העצירה; תמונה בלי מיקום מקבלת מיקום משוער בדרך."],
+  [32,"כל תמונה מופיעה במפה במקום שבו צולמה."],
+  [31,"תיקון: תמונות היומן לא הופיעו על המפה. כפתור \"שלח נתוני בדיקה\" בהגדרות."],
+  [30,"היומן נבנה לפי התמונות: עצירה לכל מקום, \"בדרך\" רק לנסיעה, \"בטיסה\" לתמונות מהמטוס."],
+  [28,"תאריך נכון ל\"הגעתי\" ולתמונות בלי תאריך."],
+  [27,"תיקון: תמונות שזזו במפה עד אפריקה."],
+  [26,"מסלול לאורך כבישים, מעקב אוטומטי בימי טיול, מפות בלי אינטרנט, ספר טיול (PDF), ניווט בווייז ובגוגל מפות."],
+  [17,"גיבוי יומי אוטומטי ושחזור; אייקון חדש."],
+  [11,"מפת כדור הארץ עם לוויין, ועיצוב בכתום, ירוק וחאקי."],
+];
+function whatsNewSheet(sinceV=0){
+  const list=CHANGELOG.filter(([v])=>v>sinceV);
+  openSheet(`<h2>מה חדש</h2>
+    <div class="isum"><span>הגרסה שלך: <b>1.${WEB_BUILD||"?"}</b></span></div>
+    <div class="clog">${(list.length?list:CHANGELOG).map(([v,t])=>`<div class="clv"><b>1.${v}</b><span>${esc(t)}</span></div>`).join("")}</div>
+    <div class="sheet-actions"><button class="btn" id="wnok">הבנתי</button></div>`, root=>{ root.querySelector("#wnok").onclick=closeSheet; });
+}
+async function showWhatsNewOnce(){
+  if(!WEB_BUILD) return;
+  const seen=await Store.getMeta("seenVersion").catch(()=>null);
+  await Store.putMeta("seenVersion",WEB_BUILD);
+  if(seen&&seen<WEB_BUILD&&CHANGELOG.some(([v])=>v>seen)&&!$("#scrim")) whatsNewSheet(seen);
 }
 
 /* ---------- Settings (home screen) ---------- */

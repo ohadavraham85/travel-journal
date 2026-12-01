@@ -498,7 +498,7 @@ class SvgMap {
       g.append("path").attr("class","pl").attr("stroke",dayColor(this.trip,b.date)).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
     // Recorded GPS track = the real route. Days without a track fall back to a line through that day's stops.
     let anim=null;
-    for(const seg of routeSegments(this.tracks,this.stops)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
+    for(const seg of routeSegments(this.tracks,this.stops,this.plans)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
     const sp=[];
     if(anim&&this.animateNext&&sp.length<2){ const L=anim.node().getTotalLength(); anim.classed("draw",true).style("--len",L); this.animateNext=false; }
     if(sp.length>1){ const p=g.append("path").attr("class","rt").attr("d",this.line(sp)); if(this.animateNext){ const L=p.node().getTotalLength(); p.classed("draw",true).style("--len",L); this.animateNext=false; } }
@@ -586,7 +586,7 @@ class LeafMap {
       L.polyline([ll(a),ll(b)],{color:dayColor(this.trip,b.date),weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
     // The real route: recorded tracks, or a line through the stops on days without one.
     const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E07020",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
-    for(const seg of routeSegments(this.tracks,this.stops)) route(seg.map(p=>[p[1],p[0]]));
+    for(const seg of routeSegments(this.tracks,this.stops,this.plans)) route(seg.map(p=>[p[1],p[0]]));
     // Markers: planned places as coloured dots, journal stops as photos (or numbers) on top.
     for(const p of this.plans){
       const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:dayColor(this.trip,p.date),fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
@@ -720,7 +720,7 @@ class GlobeMap {
     const pl=[]; for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
       pl.push({type:"Feature",properties:{c:dayColor(this.trip,b.date)},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
     m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
-    const segs=routeSegments(this.tracks,this.stops).map(seg=>seg.map(p=>[p[0],p[1]]));
+    const segs=routeSegments(this.tracks,this.stops,this.plans).map(seg=>seg.map(p=>[p[0],p[1]]));
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
     m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date),v:!!p.done},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
     this.placeMarkers();
@@ -876,13 +876,31 @@ const tracksOf = items => items.filter(i=>i.kind==="track"&&i.pts?.length>1).sor
    (over 3 km away within 10 minutes) is dropped. Two GPS points more than 3 hours apart (a flight, phone off)
    aren't joined by a straight line — unless stops lie between them, which then draw the way. */
 function stopTs(s){ if(!s.date) return null; const d=parseD(s.date); const [h,m]=(s.time||"12:00").split(":").map(Number); d.setHours(h||0,m||0,0,0); return Math.round(d.getTime()/1000); }
-function routeSegments(tracks, stops){ return withRoads(routeSegmentsRaw(tracks,stops)); }
-function routeSegmentsRaw(tracks, stops){
+function routeSegments(tracks, stops, plans=[]){ return withRoads(routeSegmentsRaw(tracks,stops,plans)); }
+/* Places from the plan that we've been to (marked visited, or a flight on a day that has passed) are points of the
+   route too, so a day with no GPS and no placed photos still shows the way we went (airport → hotel, on the roads).
+   Only where nothing real was recorded near them: a plan's time if it has one, else spread over the day in plan order. */
+function visitedPlanPoints(plans,real){
+  const today=todayStr(), byDay=new Map();
+  for(const p of plans){ if(p.lat==null||!p.date) continue;
+    if(!(p.done||(p.type==="flight"&&p.date<today))) continue;
+    if(real.some(q=>hav(q,[p.lng,p.lat])<=.4)) continue;
+    (byDay.get(p.date)||byDay.set(p.date,[]).get(p.date)).push(p); }
+  const out=[];
+  for(const [date,ps] of byDay){ const loose=ps.filter(p=>!p.time);
+    for(const p of ps){ const d=parseD(date);
+      if(p.time){ const [h,m]=p.time.split(":").map(Number); d.setHours(h||0,m||0,0,0); }
+      else { const k=loose.indexOf(p); d.setHours(8,0,0,0); d.setTime(d.getTime()+(k+1)*13*36e5/(loose.length+1)); }
+      out.push([p.lng,p.lat,Math.round(d.getTime()/1000),1]); } }
+  return out;
+}
+function routeSegmentsRaw(tracks, stops, plans=[]){
   const st=[]; for(const s of stops){
     // A stop's photos that carry their own time and place are each a point of the route.
     const own=(s.photos||[]).filter(a=>a.t&&a.lat!=null); if(own.length){ for(const a of own) st.push([a.lng,a.lat,Math.round(a.t/1000),1]); continue; }
     if(s.lat==null) continue; const t=stopTs(s); if(t!=null) st.push([s.lng,s.lat,t,1]); }
   const gps=[]; for(const tr of tracks) for(const p of tr.pts) gps.push([p[0],p[1],p[2],0]);
+  st.push(...visitedPlanPoints(plans,st.concat(gps)));
   const ok=gps.filter(p=>!st.some(q=>Math.abs(q[2]-p[2])<=600 && hav(q,p)>3));
   const all=ok.concat(st).sort((a,b)=>a[2]-b[2]);
   const segs=[]; let seg=[];
@@ -940,12 +958,12 @@ async function runRoads(){
 }
 function redrawRoads(){ clearTimeout(roadRedraw); roadRedraw=setTimeout(()=>{ if(S.view.name==="trip") renderTripBody(); },300); }
 const segKm = segs => segs.reduce((n,seg)=>{ for(let i=1;i<seg.length;i++) n+=hav(seg[i-1],seg[i]); return n; },0);
-function dayRouteKm(items,date){ return segKm(routeSegments(tracksOf(items).filter(t=>t.date===date), stopsOf(items).filter(s=>s.date===date))); }
+function dayRouteKm(items,date){ return segKm(routeSegments(tracksOf(items).filter(t=>t.date===date), stopsOf(items).filter(s=>s.date===date), plansOf(items).filter(p=>p.date===date))); }
 function trackKm(pts){ let km=0; for(let i=1;i<pts.length;i++) if(pts[i][2]-pts[i-1][2]<=10800) km+=hav(pts[i-1],pts[i]); return km; }
 function sampleTrack(tracks,every){ const out=[]; for(const t of tracks) for(let i=0;i<t.pts.length;i+=every) out.push(t.pts[i]); for(const t of tracks) if(t.pts.length) out.push(t.pts[t.pts.length-1]); return out; }
 function statsOf(trip, items){
   const stops=stopsOf(items).filter(s=>s.lat!=null), tracks=tracksOf(items), tracked=new Set(tracks.map(t=>t.date));
-  const km=segKm(routeSegments(tracks,stops));
+  const km=segKm(routeSegments(tracks,stops,plansOf(items)));
   let pkm=0; const pl=plansOf(items).filter(p=>p.lat!=null); for(let i=1;i<pl.length;i++) pkm+=hav([pl[i-1].lng,pl[i-1].lat],[pl[i].lng,pl[i].lat]);
   const cs=new Map(); (stops.length||tracks.length?stops:pl).forEach(s=>{ const c=countryAt(s.lng,s.lat); if(c) cs.set(c.id,countryName(c)); });
   for(const p of sampleTrack(tracks,40)){ const c=countryAt(p[0],p[1]); if(c) cs.set(c.id,countryName(c)); }
@@ -1331,7 +1349,7 @@ const libP={};
 function loadLib(url,global){ return libP[url] ||= new Promise((res,rej)=>{ if(window[global]) return res(window[global]); const s=document.createElement("script"); s.src=url; s.onload=()=>res(window[global]); s.onerror=()=>{ delete libP[url]; rej(new Error("lib")); }; document.head.append(s); }); }
 const H2C_URL="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", JSPDF_URL="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js";
 function routeMapImage(items,w,h){
-  const segs=routeSegments(tracksOf(items),stopsOf(items)), stops=stopsOf(items).filter(s=>s.lat!=null), plans=plansOf(items).filter(p=>p.lat!=null);
+  const segs=routeSegments(tracksOf(items),stopsOf(items),plansOf(items)), stops=stopsOf(items).filter(s=>s.lat!=null), plans=plansOf(items).filter(p=>p.lat!=null);
   const pts=segs.flat().map(p=>[p[0],p[1]]).concat(stops.map(s=>[s.lng,s.lat])); if(!pts.length) plans.forEach(p=>pts.push([p.lng,p.lat]));
   if(!pts.length) return null;
   const c=document.createElement("canvas"); c.width=w*2; c.height=h*2; const x=c.getContext("2d"); x.scale(2,2);

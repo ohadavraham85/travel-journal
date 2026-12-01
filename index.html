@@ -343,6 +343,7 @@ textarea{min-height:90px;resize:vertical}
 .chip.trk .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 @media (prefers-reduced-motion:no-preference){.chip.trk.on .dot{animation:trkblink 1.6s ease-in-out infinite}@keyframes trkblink{50%{opacity:.25}}}
 .trkdays{display:grid;gap:6px}
+.dwsel{display:flex;gap:6px;flex-wrap:wrap}.dwsel .chip{cursor:pointer;font:inherit;font-weight:600}
 .wrap>.topbar.hometop{position:relative;top:auto;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .hometop .sp{flex:1}
 .jtools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}.jtools>span{flex:1;color:var(--muted);font-weight:600;font-size:.88rem}
@@ -1828,6 +1829,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [44,"\"נראה שאתה ב…\" מגיע אחרי 5 דקות (אפשר 3/5/10 בהגדרות), עם השם המדויק של המקום גם כשהאפליקציה סגורה, וגם במלון ביום."],
   [43,"כפתור ההגדרות עבר לראש מסך הבית, והפס הירוק של המעקב כבר לא מוסתר מאחורי הכותרת."],
   [42,"המספרים בראש הטיול לחיצים: מתוכנן מול מה שעשיתם (ימים, מקומות, ק״מ, תמונות), עם פירוט לכל יום וקישור ליום עצמו."],
   [41,"היומן כציר זמן: כל יום נפתח ונסגר (או \"פתח הכל\" / \"כווץ הכל\"), תקציר ותמונות קטנות ליום סגור, ותמונות בגריד עם \"+עוד\"."],
@@ -1870,6 +1872,7 @@ function settingsSheet(){
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
       <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
       <div class="f"><span>תזכורות</span><label class="switch"><input type="checkbox" id="srem"> <span><b>תזכורות מהתוכנית</b><br><span class="muted">התראה 30 דקות לפני מקום עם שעה, 15 דקות לפני פריט בסדר היום, ו-3 שעות לפני טיסה – גם כשהאפליקציה סגורה.</span></span></label></div>
+      <div class="f"><span>"נראה שאתה ב…"</span><div class="isum"><span>לשאול אם להוסיף רגע אחרי עצירה של:</span><span class="dwsel">${[3,5,10].map(m=>`<button type="button" class="chip${(Track.dwellMin||5)===m?" gold":""}" data-dw="${m}">${m} דקות</button>`).join("")}</span><span class="muted">השאלה כוללת את השם המדויק של המקום (מסעדה, אתר, מלון) כשיש כזה עד 100 מטר ממך.</span></div></div>
       <div class="f"><span>התראות תנועה</span><label class="switch"><input type="checkbox" id="smove"> <span><b>התראה כשמתחילים לזוז וכשעוצרים</b><br><span class="muted">הודעה קופצת קצרה למעלה: "התחלת לזוז" או "עצרת – המעקב בהשהיה". לא יותר מפעם ב-5 דקות, ולא בלילה.</span></span></label></div>
       <div class="f"><span>סוללה בזמן מעקב</span><div class="powsel" id="spow">
         <label><input type="radio" name="pow" value="precise"><span><b>מדויק</b><small>GPS כל הזמן. מסלול הכי מפורט, הכי הרבה סוללה.</small></span></label>
@@ -1883,6 +1886,7 @@ function settingsSheet(){
       root.querySelector("#sclose").onclick=closeSheet;
       const dg=root.querySelector("#sdiag"); dg.onclick=async()=>{ dg.disabled=true; dg.textContent="אוסף…"; try{ await sendDiagnostics(); }catch(e){ console.error(e); toast("לא הצלחתי ליצור את הקובץ"); } dg.disabled=false; dg.textContent="שלח נתוני בדיקה"; };
       const pw=Track.power||"balanced"; root.querySelectorAll('[name="pow"]').forEach(r=>{ r.checked=r.value===pw; r.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setPower",{mode:r.value})); toast(r.value==="precise"?"מצב מדויק":r.value==="saver"?"מצב חסכוני מאוד":"מצב מאוזן"); }catch(e){ toast("לא הצלחתי לשנות – צריך את הגרסה החדשה של האפליקציה"); } }; });
+      root.querySelectorAll("[data-dw]").forEach(b=>b.onclick=async()=>{ try{ await syncTrackState(await nat("Tracker","setDwell",{min:+b.dataset.dw})); root.querySelectorAll("[data-dw]").forEach(x=>x.classList.toggle("gold",x===b)); toast(`השאלה תגיע אחרי ${b.dataset.dw} דקות במקום`); }catch(e){ toast("צריך את הגרסה החדשה של האפליקציה"); } });
       const sm=root.querySelector("#smove"); sm.checked=Track.moveAlerts!==false;
       sm.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setMoveAlerts",{on:sm.checked})); toast(sm.checked?"התראות תנועה פועלות":"התראות תנועה כבויות"); }catch(e){ toast("צריך את הגרסה החדשה של האפליקציה"); } };
       const sr=root.querySelector("#srem"); Store.getMeta("reminders").then(v=>{ sr.checked=v!==false; }).catch(()=>{ sr.checked=true; });
@@ -1947,7 +1951,7 @@ const listen = (event,fn) => window.Capacitor.nativeCallback("Tracker","addListe
 async function syncTrackState(s){
   s = s || await nat("Tracker","status").catch(()=>null); if(!s) return;
   if(Track.on && !s.on) Store.putMeta("autoStopped",todayStr()).catch(()=>{});   // stopped from the notification: don't restart today
-  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0, still:!!s.still, power:s.power||"balanced", moveAlerts:s.moveAlerts!==false});
+  Object.assign(Track,{on:!!s.on, running:!!s.running, tripId:s.on?s.tripId:null, lastTripId:s.tripId||Track.lastTripId, kmToday:s.kmToday||0, still:!!s.still, power:s.power||"balanced", moveAlerts:s.moveAlerts!==false, dwellMin:s.dwellMin||5});
   refreshTrackUI();
 }
 async function ingestTrack(){

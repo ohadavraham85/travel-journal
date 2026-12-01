@@ -170,6 +170,7 @@ public class TrackerPlugin extends Plugin implements TrackerService.Listener {
         r.put("power", p.getString("power", "balanced"));
         r.put("still", TrackerService.still);
         r.put("moveAlerts", p.getBoolean("moveAlerts", true));
+        r.put("dwellMin", p.getInt("dwellMin", 5));
         return r;
     }
 
@@ -224,6 +225,14 @@ public class TrackerPlugin extends Plugin implements TrackerService.Listener {
         prefs().edit().putString("power", mode).apply();
         TrackerService svc = TrackerService.instance;
         if (svc != null) svc.applyPower();
+        call.resolve(status());
+    }
+
+    /** Minutes in one place before "are you here?": {min: 3|5|10}. */
+    @PluginMethod
+    public void setDwell(PluginCall call) {
+        int m = call.getInt("min", 5);
+        prefs().edit().putInt("dwellMin", Math.max(2, Math.min(30, m))).apply();
         call.resolve(status());
     }
 

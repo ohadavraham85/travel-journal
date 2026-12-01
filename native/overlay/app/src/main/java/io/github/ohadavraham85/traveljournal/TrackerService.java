@@ -32,7 +32,13 @@ import com.google.android.gms.location.Priority;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -441,7 +447,7 @@ public class TrackerService extends Service {
     private void checkDwell(long nowSec) {
         if (!prefs.contains("anchorT")) return;
         long since = prefs.getLong("anchorT", 0);
-        if (nowSec - since < DWELL_SEC) return;
+        if (nowSec - since < prefs.getInt("dwellMin", 5) * 60L) return;
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(nowSec * 1000);
         int h = c.get(Calendar.HOUR_OF_DAY);
@@ -472,7 +478,6 @@ public class TrackerService extends Service {
                     if (today.equals(p.optString("date")) && d < 0.25) return;
                 } else if ("plan".equals(kind)) {
                     if (d <= bestPlan) {
-                        if ("stay".equals(p.optString("type"))) return;
                         bestPlan = d;
                         title = p.optString("name");
                         planId = p.optString("id", null);
@@ -483,8 +488,22 @@ public class TrackerService extends Service {
                     if (planId == null) place = p.optString("name");
                 }
             }
-            if (title.isEmpty()) title = place;
+            final String cityName = place, planTitle = title, plan = planId;
+            final long sinceF = since;
+            // No planned place here: look up the nearest named spot (restaurant, sight, museum, hotel…) within 100 m.
+            if (plan == null) {
+                new Thread(() -> {
+                    String poi = nearestPoi(lat, lng);
+                    handler.post(() -> finishAsk(lng, lat, poi != null ? poi : cityName, cityName, null, sinceF));
+                }).start();
+            } else {
+                finishAsk(lng, lat, planTitle, cityName, plan, sinceF);
+            }
+        } catch (Exception ignored) {}
+    }
 
+    private void finishAsk(double lng, double lat, String title, String place, String planId, long since) {
+        try {
             Calendar s = Calendar.getInstance();
             s.setTimeInMillis(since * 1000);
             JSONObject ask = new JSONObject()
@@ -504,6 +523,49 @@ public class TrackerService extends Service {
             String head = title.isEmpty() ? "נראה שעצרת כאן" : "נראה שאתה " + at(title);
             notifyOpen(this, NOTIF_ASK, CH_MOMENTS, head, "להוסיף רגע ליומן? תמונה, כמה מילים – והמיקום כבר שמור.");
         } catch (Exception ignored) {}
+    }
+
+    /** The nearest named place within 100 m from OpenStreetMap (Overpass), or null. Runs off the main thread. */
+    static String nearestPoi(double lat, double lng) {
+        try {
+            String a = "(around:100," + lat + "," + lng + ")[\"name\"]";
+            String q = "[out:json][timeout:8];(nwr" + a + "[\"tourism\"];nwr" + a + "[\"historic\"];nwr" + a
+                + "[\"amenity\"~\"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|museum|arts_centre|marketplace)$\"];nwr" + a
+                + "[\"leisure\"~\"^(park|nature_reserve|garden)$\"];);out center 20;";
+            HttpURLConnection c = (HttpURLConnection) new URL("https://overpass-api.de/api/interpreter").openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(9000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            try (OutputStream o = c.getOutputStream()) {
+                o.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(StandardCharsets.UTF_8));
+            }
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            }
+            JSONArray el = new JSONObject(bo.toString("UTF-8")).optJSONArray("elements");
+            if (el == null) return null;
+            String best = null;
+            double bestD = 1e9;
+            for (int i = 0; i < el.length(); i++) {
+                JSONObject e = el.getJSONObject(i), tags = e.optJSONObject("tags"), ctr = e.optJSONObject("center");
+                if (tags == null) continue;
+                double la = e.has("lat") ? e.getDouble("lat") : ctr != null ? ctr.getDouble("lat") : Double.NaN;
+                double lo = e.has("lon") ? e.getDouble("lon") : ctr != null ? ctr.getDouble("lon") : Double.NaN;
+                if (Double.isNaN(la)) continue;
+                String name = tags.optString("name:he", tags.optString("name", ""));
+                double d = km(lng, lat, lo, la);
+                if (!name.isEmpty() && d < bestD) { bestD = d; best = name; }
+            }
+            return best;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     static String at(String name) {

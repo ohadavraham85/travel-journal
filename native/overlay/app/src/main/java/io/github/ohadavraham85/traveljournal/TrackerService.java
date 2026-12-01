@@ -528,10 +528,12 @@ public class TrackerService extends Service {
     /** The nearest named place within 100 m from OpenStreetMap (Overpass), or null. Runs off the main thread. */
     static String nearestPoi(double lat, double lng) {
         try {
+            // The place you're inside of first (a mall, park, museum…), then named places within 100 m.
             String a = "(around:100," + lat + "," + lng + ")[\"name\"]";
-            String q = "[out:json][timeout:8];(nwr" + a + "[\"tourism\"];nwr" + a + "[\"historic\"];nwr" + a
-                + "[\"amenity\"~\"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|museum|arts_centre|marketplace)$\"];nwr" + a
-                + "[\"leisure\"~\"^(park|nature_reserve|garden)$\"];);out center 20;";
+            String am = "\"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|cinema|museum|arts_centre|marketplace|university)$\"";
+            String q = "[out:json][timeout:8];is_in(" + lat + "," + lng + ")->.a;(area.a[\"name\"][\"shop\"~\"^(mall|department_store|supermarket)$\"];area.a[\"name\"][\"tourism\"];area.a[\"name\"][\"historic\"];area.a[\"name\"][\"amenity\"~" + am
+                + "];area.a[\"name\"][\"leisure\"~\"^(park|nature_reserve|garden|stadium|water_park)$\"];)->.enc;.enc out tags;(nwr" + a + "[\"tourism\"];nwr" + a + "[\"historic\"];nwr" + a
+                + "[\"amenity\"~" + am + "];nwr" + a + "[\"leisure\"~\"^(park|nature_reserve|garden)$\"];nwr" + a + "[\"shop\"~\"^(mall|department_store)$\"];);out center 20;";
             HttpURLConnection c = (HttpURLConnection) new URL("https://overpass-api.de/api/interpreter").openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(9000);
@@ -555,6 +557,11 @@ public class TrackerService extends Service {
             for (int i = 0; i < el.length(); i++) {
                 JSONObject e = el.getJSONObject(i), tags = e.optJSONObject("tags"), ctr = e.optJSONObject("center");
                 if (tags == null) continue;
+                if ("area".equals(e.optString("type"))) {                 // inside it: that's the answer
+                    String n = tags.optString("name:he", tags.optString("name", ""));
+                    if (!n.isEmpty()) return n;
+                    continue;
+                }
                 double la = e.has("lat") ? e.getDouble("lat") : ctr != null ? ctr.getDouble("lat") : Double.NaN;
                 double lo = e.has("lon") ? e.getDouble("lon") : ctr != null ? ctr.getDouble("lon") : Double.NaN;
                 if (Double.isNaN(la)) continue;

@@ -1133,7 +1133,7 @@ async function whatsHerePop(ll){
     hl.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ const p=list[+b.dataset.i]; box.innerHTML=""; planSheet(null,{title:p.name,type:typeOfKind(p.kind),lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6),date:day,place:nearestPlace(p.lat,p.lng,40)?.[0]||""}); }); }
   catch(e){ const hl=box.querySelector(".hl"); if(hl) hl.innerHTML=`<span class="muted">אין חיבור לאינטרנט – אפשר להוסיף את הנקודה עצמה.</span>`; }
 }
-const typeOfKind = k => ({"לינה":"stay","מסעדה":"food","בית קפה":"food","בר":"food","פארק וטבע":"nature","חנות":"shop","שוק":"shop"})[k]||"visit";
+const typeOfKind = k => ({"קניון":"shop","לינה":"stay","מסעדה":"food","בית קפה":"food","בר":"food","פארק וטבע":"nature","חנות":"shop","שוק":"shop"})[k]||"visit";
 // Search a place by name (OpenStreetMap / Nominatim), biased to the trip's area.
 async function searchPlacesOnline(q,near){
   let vb=""; if(near) vb=`&viewbox=${near.lng-1.5},${near.lat+1},${near.lng+1.5},${near.lat-1}`;
@@ -1802,15 +1802,19 @@ function nextUpHTML(n){
    Real names of what's within ~150 m — restaurants, attractions, museums, churches, parks, hotels — offered as a
    title for a new moment or the "are you here?" question. */
 const POI_CACHE=new Map();
-const POI_KIND=t=>t.tourism==="hotel"||t.tourism==="hostel"||t.tourism==="guest_house"?"לינה":t.tourism==="museum"||t.amenity==="museum"?"מוזיאון":t.tourism?"אטרקציה":t.historic?"אתר היסטורי":t.amenity==="restaurant"||t.amenity==="fast_food"?"מסעדה":t.amenity==="cafe"||t.amenity==="ice_cream"?"בית קפה":t.amenity==="bar"||t.amenity==="pub"?"בר":t.amenity==="place_of_worship"?"מקום תפילה":t.leisure?"פארק וטבע":t.amenity==="marketplace"?"שוק":t.shop?"חנות":"מקום";
+const POI_KIND=t=>t.shop==="mall"||t.shop==="department_store"?"קניון":t.tourism==="hotel"||t.tourism==="hostel"||t.tourism==="guest_house"?"לינה":t.tourism==="museum"||t.amenity==="museum"?"מוזיאון":t.tourism?"אטרקציה":t.historic?"אתר היסטורי":t.amenity==="restaurant"||t.amenity==="fast_food"?"מסעדה":t.amenity==="cafe"||t.amenity==="ice_cream"?"בית קפה":t.amenity==="bar"||t.amenity==="pub"?"בר":t.amenity==="place_of_worship"?"מקום תפילה":t.leisure?"פארק וטבע":t.amenity==="marketplace"?"שוק":t.shop?"חנות":"מקום";
 async function nearbyPlaces(lat,lng){
   const k=lat.toFixed(4)+","+lng.toFixed(4); if(POI_CACHE.has(k)) return POI_CACHE.get(k);
-  const a=`(around:150,${lat},${lng})["name"]`;
-  const q=`[out:json][timeout:12];(nwr${a}["tourism"];nwr${a}["historic"];nwr${a}["amenity"~"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|museum|arts_centre|marketplace)$"];nwr${a}["leisure"~"^(park|nature_reserve|garden)$"];nwr${a}["shop"~"^(mall|bakery|gift|chocolate)$"];);out center 30;`;
+  // Places around the point, and the place you're inside of (a mall, park, museum, square — big buildings whose
+  // walls can be far from where you stand).
+  const a=`(around:150,${lat},${lng})["name"]`, AM=`"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|cinema|museum|arts_centre|marketplace|university)$"`;
+  const q=`[out:json][timeout:12];is_in(${lat},${lng})->.a;(area.a["name"]["shop"~"^(mall|department_store|supermarket)$"];area.a["name"]["tourism"];area.a["name"]["historic"];area.a["name"]["amenity"~${AM}];area.a["name"]["leisure"~"^(park|nature_reserve|garden|stadium|water_park)$"];)->.enc;.enc out tags;(nwr${a}["tourism"];nwr${a}["historic"];nwr${a}["amenity"~${AM}];nwr${a}["leisure"~"^(park|nature_reserve|garden)$"];nwr${a}["shop"~"^(mall|department_store|bakery|gift|chocolate)$"];);out center 30;`;
   const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"}});
   if(!r.ok) throw new Error("overpass "+r.status);
   const j=await r.json(), seen=new Set();
-  const out=(j.elements||[]).map(e=>{ const la=e.lat??e.center?.lat, lo=e.lon??e.center?.lon, t=e.tags||{}; return {name:t["name:he"]||t.name,kind:POI_KIND(t),lat:la,lng:lo,dist:la!=null?hav([lng,lat],[lo,la]):9}; })
+  const out=(j.elements||[]).map(e=>{ const t=e.tags||{};
+      if(e.type==="area") return {name:t["name:he"]||t.name,kind:POI_KIND(t),lat,lng,dist:0,inside:true};      // you're in it
+      const la=e.lat??e.center?.lat, lo=e.lon??e.center?.lon; return {name:t["name:he"]||t.name,kind:POI_KIND(t),lat:la,lng:lo,dist:la!=null?hav([lng,lat],[lo,la]):9}; })
     .filter(p=>p.name&&!seen.has(p.name)&&seen.add(p.name)).sort((a,b)=>a.dist-b.dist).slice(0,8);
   POI_CACHE.set(k,out); return out;
 }
@@ -1857,6 +1861,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [46,"זיהוי מקום כשאתה בתוך מקום גדול (קניון, פארק, מוזיאון, כיכר), וקניונים וחנויות כלבו נוספו לרשימת המקומות."],
   [45,"שינוי התוכנית תוך כדי: חיפוש מקום לפי שם (למשל מלון אחר) כדי להוסיף או להחליף, הצעות של מקומות ליד הסיכה, ולחיצה על נקודה במפה מראה \"מה יש כאן\" להוספה לתוכנית."],
   [44,"\"נראה שאתה ב…\" מגיע אחרי 5 דקות (אפשר 3/5/10 בהגדרות), עם השם המדויק של המקום גם כשהאפליקציה סגורה, וגם במלון ביום."],
   [43,"כפתור ההגדרות עבר לראש מסך הבית, והפס הירוק של המעקב כבר לא מוסתר מאחורי הכותרת."],

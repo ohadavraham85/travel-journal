@@ -199,7 +199,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .schedbtn svg{width:16px;height:16px;transition:transform .2s}
 .schedbtn[aria-expanded="true"] svg{transform:rotate(180deg)}
 .sched{list-style:none;margin:0;padding:0 16px 0 0;display:grid;border-inline-start:2px solid var(--line);margin-inline-start:6px}
-.sched li{display:grid;grid-template-columns:56px 1fr;gap:10px;padding-block:6px;position:relative}
+.sched li.past{opacity:.5}.sbell{border:0;background:none;color:var(--dim);padding:0 4px;display:grid;align-self:start}.sbell svg{width:19px;height:19px}.sbell.on{color:var(--accent)}
+.schednote{display:flex;gap:6px;align-items:center;margin:4px 0 0;font-size:.82rem;color:var(--muted)}.schednote svg{width:14px;height:14px;flex:none}
+.sched li{display:grid;grid-template-columns:56px 1fr auto;gap:10px;padding-block:6px;position:relative}
 .sched li::before{content:"";position:absolute;inset-inline-start:-23px;top:12px;width:10px;height:10px;border-radius:50%;background:#fff;border:3px solid var(--c)}
 .sched .h{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .place{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px;background:var(--bg2);border-radius:14px;padding:10px;align-items:start}
@@ -1257,7 +1259,8 @@ function renderPlan(p,t){
     const done=list.filter(x=>x.done).length, prog=list.length?`<span class="dprog${done===list.length?" all":""}">${done}/${list.length} ✓</span>`:"";
     const mini=list.length?`<div class="dmini">${list.slice(0,4).map(x=>`${x.done?"✓ ":""}${esc(x.title)}`).join(" · ")}${list.length>4?` ועוד ${list.length-4}`:""}</div>`:"";
     html+=`<section class="day${isToday?" today":""}${dopen?"":" shut"}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead" data-pday="${esc(d)}" role="button" tabindex="0" aria-expanded="${dopen}"><span class="chv">${ico("chev")}</span>${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${info?.title?`<h3>${esc(info.title)}</h3>`:""}${info?.summary?`<p>${esc(info.summary)}</p>`:""}${mini}</div><div class="dbody">`;
-    if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched">${info.schedule.map(s=>`<li><span class="h">${esc(s.t)}</span><span>${esc(s.x)}</span></li>`).join("")}</ol>`:""}`; }
+    if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched">${info.schedule.map((s,i)=>{ const timed=/^\d\d?:\d\d/.test(s.t||""), past=d<todayStr()||(isToday&&timed&&s.t.padStart(5,"0")<hhmm(new Date())), muted=(info.mute||[]).includes(i);
+        return `<li class="${past?"past":""}"><span class="h">${esc(s.t)}</span><span>${esc(s.x)}</span>${NATIVE&&S.canWrite&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}`:""}`; }
     list.forEach((x,i)=>{ const tc=TYPE_C[x.type]||TYPE_C.other; const ph=assetSrc(x.photo); const big=i===0&&ph;
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
@@ -1272,6 +1275,8 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-pall]").forEach(b=>b.onclick=()=>p.querySelectorAll(".day").forEach(sec=>setOpen(sec,b.dataset.pall==="open")));
   // During the trip, open on today's day.
   if(!S.scrolledToday){ S.scrolledToday=true; const el=document.getElementById("day-"+todayStr()); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),350); }
+  p.querySelectorAll("[data-sbell]").forEach(b=>b.onclick=async()=>{ const [id,i]=b.dataset.sbell.split(":"), day=S.items.find(x=>x.id===id); if(!day) return;
+    const m=new Set(day.mute||[]), k=+i, off=!m.has(k); off?m.add(k):m.delete(k); await save(id,{mute:[...m]},true); toast(off?"התזכורת לשעה הזאת בוטלה":"תזכורת 15 דקות לפני ✓"); if(!off) askNotify(); });
   p.querySelectorAll("[data-sched]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sched; S.open.has(k)?S.open.delete(k):S.open.add(k); renderTripBody(); });
   p.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>planSheet(S.items.find(i=>i.id===b.dataset.edit)));
   p.querySelectorAll("[data-lbp]").forEach(b=>b.onclick=()=>{ const all=plans.filter(x=>assetSrc(x.photo)); lightbox(all.map(x=>({...x.photo,cap:x.title})), all.findIndex(x=>x.id===b.dataset.lbp)); });
@@ -1813,7 +1818,7 @@ function listEvents(trip,items,from,until){
 function upcomingEvents(items,{from=Date.now(),days=7,trip=null}={}){
   const out=[], until=from+days*864e5, at=(d,t)=>{ if(!d||!/^\d\d?:\d\d/.test(t||"")) return null; const x=parseD(d); const [h,m]=t.split(":").map(Number); x.setHours(h,m,0,0); return x.getTime(); };
   for(const p of plansOf(items)){ const w=at(p.date,p.time); if(w) out.push({key:"p:"+p.id,when:w,lead:30,title:p.title||"מהתוכנית",body:[p.place,PLAN_TYPES[p.type]].filter(Boolean).join(" · "),item:p}); }
-  for(const d of items.filter(i=>i.kind==="day")) (d.schedule||[]).forEach((s,i)=>{ const w=at(d.date,s.t); if(w) out.push({key:`s:${d.id}:${i}`,when:w,lead:15,title:s.x||"סדר היום",body:d.title||"",item:d}); });
+  for(const d of items.filter(i=>i.kind==="day")) (d.schedule||[]).forEach((s,i)=>{ const w=(d.mute||[]).includes(i)?null:at(d.date,s.t); if(w) out.push({key:`s:${d.id}:${i}`,when:w,lead:15,title:s.x||"סדר היום",body:d.title||"",item:d}); });
   for(const d of items.filter(i=>i.kind==="doc")){ const w=at(d.date,d.time); if(w) out.push({key:"d:"+d.id,when:w,lead:d.cat==="flight"?180:60,title:d.title||"מסמך",body:d.ref?`מספר הזמנה ${d.ref}`:"",item:d,flight:d.cat==="flight"}); }
   if(trip) out.push(...listEvents(trip,items,from,until));
   return out.filter(e=>e.when>from-15*60e3&&e.when<until).sort((a,b)=>a.when-b.when);
@@ -1832,12 +1837,17 @@ async function scheduleReminders(){
         list.push({id:remId(t.id+e.key),title:e.full?e.title:e.flight?`✈ טיסה בעוד ${lead}: ${e.title}`:`בעוד ${lead}: ${e.title}`,body:e.full?e.body:[hhmm(new Date(e.when)),e.body].filter(Boolean).join(" · "),
           schedule:{at:new Date(fire).toISOString(),allowWhileIdle:true},smallIcon:"ic_tracking",channelId:REM_CH,extra:{tripId:t.id}}); } }
     if(list.length){
+      askNotify();
       await nat("LocalNotifications","createChannel",{id:REM_CH,name:"תזכורות מהתוכנית",description:"לפני מקום, פריט בסדר היום, טיסה, ודברים מהרשימות",importance:4,visibility:1}).catch(()=>{});
       await nat("LocalNotifications","schedule",{notifications:list.slice(0,60)});
     }
     await Store.putMeta("reminderIds",list.slice(0,60).map(x=>x.id));
   }catch(e){ console.error("reminders",e); }
 }
+// Without the notifications permission the reminders are silently dropped: ask (once while the app is open).
+let notifyAsked=false;
+async function askNotify(){ if(!NATIVE||notifyAsked) return; notifyAsked=true;
+  const st=await nat("Notify","status").catch(()=>null); if(st&&!st.granted) await nat("Notify","ensure").catch(()=>{}); }
 let remTimer=null; function rescheduleSoon(){ clearTimeout(remTimer); remTimer=setTimeout(scheduleReminders,2000); }
 // "Next in the plan" for the home screen.
 async function nextUp(){
@@ -1968,6 +1978,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [50,"סדר היום: ליד כל שעה יש פעמון. תזכורת מגיעה 15 דקות לפני, ואפשר לבטל שעה מסוימת בלחיצה על הפעמון. שעות שעברו מופיעות חלשות יותר."],
   [49,"רשימות: לכל פריט יש פעמון לתזכורת בשעה שבוחרים, ופריטים בלי שעה מקבלים תזכורת אוטומטית (ערב לפני הטיול ובבוקר היציאה, ובכל בוקר של הטיול). תכנון: אפשר לכווץ ולפתוח כל יום, או הכל בבת אחת."],
   [48,"כפתור \"איפה אני?\": רשימה של המקומות האמיתיים סביבך (מסעדות, אתרים, חנויות, כיכרות) ואתה בוחר. גם \"עצרת ב…\" מציע רשימה לבחירה במקום רק שם העיר. תמונות: חיפוש יום-יום שלא מפספס תמונות חדשות, כפתור \"חפש תמונות עכשיו\" ושורה שמראה כמה תמונות נמצאו ונכנסו."],
   [47,"המעקב מתחיל לבד בכל פתיחה של האפליקציה, גם אם עצרת אותו קודם (עצירה ידנית מחזיקה עד הפתיחה הבאה). גם יום לפני הטיול ויום אחריו."],

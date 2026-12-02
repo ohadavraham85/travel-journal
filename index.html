@@ -384,6 +384,7 @@ textarea{min-height:90px;resize:vertical}
 .nextup{margin-top:10px;background:#fff;border:1px solid var(--line);border-inline-start:5px solid var(--accent);border-radius:14px;padding:12px 14px;display:grid;gap:3px;box-shadow:var(--shadow)}
 .nextup .nu-h{display:flex;justify-content:space-between;align-items:baseline}.nextup .nu-h span{color:var(--muted);font-weight:600;font-size:.85rem}.nextup .nu-h b{color:var(--accent)}
 .nextup .nu-t{font-weight:700;font-size:1.05rem}.nextup .acts{margin-top:4px}
+.nowbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px}.nowbar .btn{flex:1 1 auto;justify-content:center}.nowbar small{flex-basis:100%;color:var(--muted);font-size:.8rem}
 .pois{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pois:empty{display:none}
 .poi{border:1px solid var(--line);background:#fff;border-radius:12px;padding:5px 10px;display:grid;text-align:start;font:inherit;line-height:1.25}
 .poi small{color:var(--muted);font-size:.75rem}.poi.on{border-color:var(--accent);background:var(--accent-soft)}
@@ -897,7 +898,7 @@ async function boot(){
   await loadTrips(); await loadRoads();
   S.ready=true;
   window.addEventListener("hashchange", route); route();
-  resumeTracking().then(()=>setTimeout(autoTrack,1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(showWhatsNewOnce,3000); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000); setTimeout(scheduleReminders,5000);
+  resumeTracking().then(()=>setTimeout(()=>autoTrack().finally(galAuto),1200)); setTimeout(scanGallery,1500); if(NATIVE){ setTimeout(showDwellAsk,2500); afterLiveUpdate(); setTimeout(showWhatsNewOnce,3000); setTimeout(checkLiveUpdate,4000); setTimeout(autoBackup,15000); setTimeout(scheduleReminders,5000);
     Store.getMeta("dedupe1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await dedupePhotos(id).catch(()=>0); await Store.putMeta("dedupe1",1); if(n&&S.itemsFor) loadItems(); });
     Store.getMeta("regroup1").then(async done=>{ if(done) return; let n=0; for(const id of S.trips.keys()) n+=await regroupAutoStops(id).catch(()=>0); await Store.putMeta("regroup1",1); if(n){ if(S.itemsFor) loadItems(); toast(`סידרתי את התמונות: ${n} עצירות אוחדו`); } });
     setTimeout(()=>repairJournal3().catch(e=>console.error("repair3",e)),3000);
@@ -1032,6 +1033,7 @@ function render(){
   app.querySelectorAll("[data-restore]").forEach(b=>b.onclick=restoreSheet);
   app.querySelectorAll("[data-settings]").forEach(b=>b.onclick=settingsSheet);
   app.querySelectorAll("[data-whatsnew]").forEach(b=>b.onclick=()=>whatsNewSheet(0));
+  refreshPhotoBar();
   nextUp().then(n=>{ const box=$("#nextup"); if(!box||S.view.name!=="home") return; box.innerHTML=nextUpHTML(n); box.querySelectorAll("[data-trip]").forEach(b=>b.onclick=()=>go("trip",b.dataset.trip)); }).catch(()=>{});
 }
 function coverHTML(t){ return t.cover&&assetSrc(t.cover) ? `<img src="${esc(assetSrc(t.cover))}" alt="" loading="lazy">` : coverArt(t); }
@@ -1050,7 +1052,8 @@ function homeHTML(){
   const feat=upcoming[0];
   const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
   const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${Track.running?(Track.still?"מעקב פעיל · חוסך סוללה":"מעקב פעיל"):"המעקב נעצר – לחץ להמשך"}${Track.kmToday>=.1?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</b><small>${esc(lt.name)}</small></span>${ico("back")}</button>` : "";
-  let html=top+apkBanner+live+`<div id="nextup"></div><div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
+  const pbar=NATIVE&&(lt||trackTrip())?`<div class="photobar"></div>`:"";
+  let html=top+apkBanner+live+pbar+`<div id="nextup"></div><div class="home-hero"><div class="kick">${S.isOwner?"הטיולים שלי":"טיולים ששותפו איתך"}</div><h1>לאן <em>נוסעים</em><br>עכשיו?</h1></div>`;
   if(!all.length) return html+`<div class="empty" style="margin-top:20px"><h3>המסע הראשון מתחיל כאן</h3>תן לטיול שם ותאריכים, ואז הוסף תוכנית, מסמכים ותמונות מהדרך.${S.canWrite?`<div style="margin-top:16px"><button class="btn" data-new>${ico("plus")}טיול חדש</button></div>`:""}</div>${tools}</div>`;
   if(feat){
     const inDays = feat.start ? dayDiff(today,feat.start) : null;
@@ -1261,8 +1264,8 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-arrive]").forEach(b=>b.onclick=()=>{ const x=S.items.find(i=>i.id===b.dataset.arrive); const w=visitWhen(x); stopSheet(null,{title:x.title,place:x.place,lat:x.lat,lng:x.lng,date:w.date,time:w.time,fromPlan:x.id}); });
 }
 function renderJournal(p,t){
-  const stops=stopsOf(S.items);
-  if(!stops.length){ p.innerHTML=`<div class="empty"><h3>היומן מחכה לרגע הראשון</h3>בכל מקום שעוצרים בו: תמונות, כמה מילים והמיקום. תמונה מהטלפון עם מיקום פעיל ממלאת את המקום והשעה לבד, והמסלול נצבע בזהב על המפה.${S.canWrite?`<div style="margin-top:16px"><button class="btn" id="first">${ico("cam")}רגע ראשון</button></div>`:""}</div>`; const f=$("#first"); if(f) f.onclick=()=>stopSheet(null); return; }
+  const stops=stopsOf(S.items), pbar=NATIVE&&trackTrip()?.id===t.id?`<div class="photobar"></div>`:"";
+  if(!stops.length){ p.innerHTML=pbar+`<div class="empty"><h3>היומן מחכה לרגע הראשון</h3>בכל מקום שעוצרים בו: תמונות, כמה מילים והמיקום. תמונה מהטלפון עם מיקום פעיל ממלאת את המקום והשעה לבד, והמסלול נצבע בזהב על המפה.${S.canWrite?`<div style="margin-top:16px"><button class="btn" id="first">${ico("cam")}רגע ראשון</button></div>`:""}</div>`; const f=$("#first"); if(f) f.onclick=()=>stopSheet(null); if(pbar) refreshPhotoBar(); return; }
   const groups=new Map(); stops.forEach((s,i)=>{ s._n=i+1; const k=s.date||""; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(s); });
   // Which days are open: remembered while the trip is open; at first today's day (or the last one).
   if(S.jopenFor!==t.id){ S.jopenFor=t.id; const ks=[...groups.keys()], td=todayStr(); S.jopen=new Set([groups.has(td)?td:ks[ks.length-1]]); }
@@ -1291,7 +1294,7 @@ function renderJournal(p,t){
     }
     html+=`</div></div></section>`;
   }
-  p.innerHTML=html; bindCommon(p);
+  p.innerHTML=pbar+html; bindCommon(p); if(pbar) refreshPhotoBar();
   // Open / close a day without redrawing (keeps your place on the page), or all at once.
   const setOpen=(sec,on)=>{ sec.classList.toggle("open",on); sec.querySelector(".th").setAttribute("aria-expanded",on); const d=sec.dataset.day; on?S.jopen.add(d):S.jopen.delete(d); };
   p.querySelectorAll("[data-jday]").forEach(b=>b.onclick=()=>{ const sec=b.closest(".tday"); setOpen(sec,!sec.classList.contains("open")); });
@@ -1803,33 +1806,85 @@ function nextUpHTML(n){
    title for a new moment or the "are you here?" question. */
 const POI_CACHE=new Map();
 const POI_KIND=t=>t.shop==="mall"||t.shop==="department_store"?"קניון":t.tourism==="hotel"||t.tourism==="hostel"||t.tourism==="guest_house"?"לינה":t.tourism==="museum"||t.amenity==="museum"?"מוזיאון":t.tourism?"אטרקציה":t.historic?"אתר היסטורי":t.amenity==="restaurant"||t.amenity==="fast_food"?"מסעדה":t.amenity==="cafe"||t.amenity==="ice_cream"?"בית קפה":t.amenity==="bar"||t.amenity==="pub"?"בר":t.amenity==="place_of_worship"?"מקום תפילה":t.leisure?"פארק וטבע":t.amenity==="marketplace"?"שוק":t.shop?"חנות":"מקום";
-async function nearbyPlaces(lat,lng){
-  const k=lat.toFixed(4)+","+lng.toFixed(4); if(POI_CACHE.has(k)) return POI_CACHE.get(k);
+// Several public servers: the main one is often busy, and one failure must not leave you with only the city's name.
+const OVERPASS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+async function fetchT(url,opt={},ms=9000){ const c=new AbortController(), tm=setTimeout(()=>c.abort(),ms); try{ return await fetch(url,{...opt,signal:c.signal}); } finally{ clearTimeout(tm); } }
+async function overpassQ(q,ms=9000){
+  let err; for(const u of OVERPASS){ try{ const r=await fetchT(u,{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"}},ms);
+    if(!r.ok) throw new Error("overpass "+r.status); return await r.json(); }catch(e){ err=e; } }
+  throw err||new Error("overpass");
+}
+const POI_KIND2=t=>t.railway==="station"||t.public_transport==="station"?"תחנה":t.aeroway?"שדה תעופה":t.place==="square"||t.highway==="pedestrian"?"כיכר":POI_KIND(t);
+function poiOf(t,la,lo,lat,lng,inside){ const name=t["name:he"]||t.name; if(!name||la==null) return null;
+  const kind=POI_KIND2(t), d=inside?0:hav([lng,lat],[lo,la]);
+  return {name,kind,lat:la,lng:lo,dist:d,inside:!!inside,rank:d+(kind==="חנות"||kind==="מקום"?.06:0)}; }   // shops a bit lower than sights
+// Photon (another free OpenStreetMap service): a backup list when Overpass doesn't answer.
+async function photonNear(lat,lng,radius){
+  const r=await fetchT(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=20&radius=${(radius/1000).toFixed(2)}`,{},8000); if(!r.ok) throw new Error("photon "+r.status);
+  const j=await r.json();
+  return (j.features||[]).map(f=>{ const pr=f.properties||{}, c=f.geometry?.coordinates||[]; if(!pr.name||pr.type==="city"||pr.type==="district"||pr.type==="street") return null;
+    return poiOf({name:pr.name,[pr.osm_key]:pr.osm_value},c[1],c[0],lat,lng,false); }).filter(Boolean);
+}
+async function nearbyPlaces(lat,lng,radius=200){
+  const k=lat.toFixed(4)+","+lng.toFixed(4)+","+radius; if(POI_CACHE.has(k)) return POI_CACHE.get(k);
   // Places around the point, and the place you're inside of (a mall, park, museum, square — big buildings whose
-  // walls can be far from where you stand).
-  const a=`(around:150,${lat},${lng})["name"]`, AM=`"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|cinema|museum|arts_centre|marketplace|university)$"`;
-  const q=`[out:json][timeout:12];is_in(${lat},${lng})->.a;(area.a["name"]["shop"~"^(mall|department_store|supermarket)$"];area.a["name"]["tourism"];area.a["name"]["historic"];area.a["name"]["amenity"~${AM}];area.a["name"]["leisure"~"^(park|nature_reserve|garden|stadium|water_park)$"];)->.enc;.enc out tags;(nwr${a}["tourism"];nwr${a}["historic"];nwr${a}["amenity"~${AM}];nwr${a}["leisure"~"^(park|nature_reserve|garden)$"];nwr${a}["shop"~"^(mall|department_store|bakery|gift|chocolate)$"];);out center 30;`;
-  const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"}});
-  if(!r.ok) throw new Error("overpass "+r.status);
-  const j=await r.json(), seen=new Set();
-  const out=(j.elements||[]).map(e=>{ const t=e.tags||{};
-      if(e.type==="area") return {name:t["name:he"]||t.name,kind:POI_KIND(t),lat,lng,dist:0,inside:true};      // you're in it
-      const la=e.lat??e.center?.lat, lo=e.lon??e.center?.lon; return {name:t["name:he"]||t.name,kind:POI_KIND(t),lat:la,lng:lo,dist:la!=null?hav([lng,lat],[lo,la]):9}; })
-    .filter(p=>p.name&&!seen.has(p.name)&&seen.add(p.name)).sort((a,b)=>a.dist-b.dist).slice(0,8);
+  // walls can be far from where you stand). Two separate questions, so a slow one doesn't sink the other.
+  const a=`(around:${radius},${lat},${lng})["name"]`, AM=`"^(restaurant|cafe|bar|pub|fast_food|ice_cream|place_of_worship|theatre|cinema|museum|arts_centre|marketplace|university|townhall|library)$"`;
+  const qNear=`[out:json][timeout:10];(nwr${a}["tourism"];nwr${a}["historic"];nwr${a}["amenity"~${AM}];nwr${a}["leisure"~"^(park|nature_reserve|garden|stadium|water_park)$"];nwr${a}["shop"];nwr${a}["place"="square"];way${a}["highway"="pedestrian"]["area"="yes"];nwr${a}["railway"="station"];nwr${a}["aeroway"~"^(terminal|aerodrome)$"];);out center 60;`;
+  const qIn=`[out:json][timeout:10];is_in(${lat},${lng})->.a;(area.a["name"]["shop"~"^(mall|department_store|supermarket)$"];area.a["name"]["tourism"];area.a["name"]["historic"];area.a["name"]["amenity"~${AM}];area.a["name"]["leisure"~"^(park|nature_reserve|garden|stadium|water_park)$"];area.a["name"]["place"="square"];area.a["name"]["aeroway"];area.a["name"]["railway"="station"];)->.enc;.enc out tags;`;
+  const [near,inside]=await Promise.allSettled([overpassQ(qNear),overpassQ(qIn)]);
+  let list=[];
+  if(inside.status==="fulfilled") list.push(...(inside.value.elements||[]).map(e=>poiOf(e.tags||{},lat,lng,lat,lng,true)));
+  if(near.status==="fulfilled") list.push(...(near.value.elements||[]).map(e=>poiOf(e.tags||{},e.lat??e.center?.lat,e.lon??e.center?.lon,lat,lng,false)));
+  list=list.filter(Boolean);
+  if(list.length<4) try{ list.push(...await photonNear(lat,lng,Math.max(radius,300))); }catch(e){ if(near.status!=="fulfilled") throw e; }
+  const seen=new Set(), out=list.filter(p=>!seen.has(p.name)&&seen.add(p.name)).sort((a,b)=>a.rank-b.rank).slice(0,20);
   POI_CACHE.set(k,out); return out;
 }
 // Chips of nearby names under a title field; picking one fills the title (and the place, if empty).
+const poiBtn=(p,i,extra="")=>`<button type="button" class="poi" data-i="${i}"><b>${esc(p.name)}</b><small>${esc(p.kind)} · ${p.inside?"אתה בתוכו":Math.round(p.dist*1000)+" מ׳"}${extra}</small></button>`;
 function mountPlaceSuggest(box,getPos,onPick){
   let last=null, timer=null;
-  const run=async()=>{ const pos=getPos(); if(!pos||pos.lat==null) { box.innerHTML=""; return; } const k=pos.lat.toFixed(4)+","+pos.lng.toFixed(4); if(k===last) return; last=k;
+  const run=async(force)=>{ const pos=getPos(); if(!pos||pos.lat==null) { box.innerHTML=""; return; } const k=pos.lat.toFixed(4)+","+pos.lng.toFixed(4); if(k===last&&!force) return; last=k;
     box.innerHTML=`<span class="muted">מחפש מקומות בסביבה…</span>`;
     try{ const list=await nearbyPlaces(pos.lat,pos.lng); if(k!==last) return;
-      box.innerHTML=list.length?`<span class="muted">מקומות בסביבה:</span>`+list.map((p,i)=>`<button type="button" class="poi" data-i="${i}"><b>${esc(p.name)}</b><small>${esc(p.kind)} · ${Math.round(p.dist*1000)} מ׳</small></button>`).join(""):"";
+      box.innerHTML=list.length?`<span class="muted">איפה בדיוק? בחר:</span>`+list.map((p,i)=>poiBtn(p,i)).join(""):`<span class="muted">לא מצאתי מקומות עם שם ממש כאן.</span>`;
       box.querySelectorAll(".poi").forEach(b=>b.onclick=()=>onPick(list[+b.dataset.i])); }
-    catch(e){ box.innerHTML=""; } };
+    catch(e){ if(k!==last) return; box.innerHTML=`<span class="muted">החיפוש לא הצליח (אולי אין אינטרנט).</span><button type="button" class="lnk" data-retry>נסה שוב</button>`;
+      box.querySelector("[data-retry]").onclick=()=>run(true); } };
   return { refresh(){ clearTimeout(timer); timer=setTimeout(run,700); } };
 }
 
+/* ---------- "Where am I?": your position now, the real places around it, and you pick ---------- */
+async function myPos(){
+  if(NATIVE) await ingestTrack().catch(()=>{});
+  const tid=(NATIVE&&Track.on&&Track.tripId)||trackTrip()?.id, lp=tid?await lastTrackPoint(tid):null, age=lp?Date.now()/1000-lp[2]:1e9;
+  if(lp&&age<120) return {lat:lp[1],lng:lp[0]};
+  const g=await new Promise(ok=>{ if(!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude}),()=>ok(null),{enableHighAccuracy:true,timeout:12000,maximumAge:60000}); });
+  return g || (lp&&age<3600?{lat:lp[1],lng:lp[0]}:null);
+}
+async function whereAmI(){
+  const t=trackTrip()||currentTrip(); if(!t){ toast("אין טיול פעיל היום"); return; }
+  openSheet(`<h2>איפה אני עכשיו?</h2><p class="muted" id="wst" style="margin:0">מוצא את המיקום שלך…</p><div class="pois" id="wpoi"></div>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="wmore" hidden>${ico("here")}חפש רחוק יותר</button><button class="btn ghost" id="where" hidden>${ico("pin")}רק את הנקודה, בלי שם</button></div></div>`, async root=>{
+    const st=root.querySelector("#wst"), box=root.querySelector("#wpoi"), more=root.querySelector("#wmore"), plain=root.querySelector("#where");
+    const pos=await myPos();
+    if(!pos){ st.textContent="לא הצלחתי לקבל מיקום. בדוק שהמיקום (GPS) פועל בטלפון ונסה שוב."; return; }
+    const city=nearestPlace(pos.lat,pos.lng,40)?.[0]||"", now=new Date();
+    const pick=pl=>{ closeSheet(); if(S.view.name!=="trip"||S.view.id!==t.id) go("trip",t.id); S.tab="journal";
+      setTimeout(()=>{ renderTripBody(); const near=pl&&!pl.inside&&pl.dist<.3;
+        stopSheet(null,{title:pl?.name||"",place:city,lat:+(near?pl.lat:pos.lat).toFixed(6),lng:+(near?pl.lng:pos.lng).toFixed(6),date:ymd(now),time:hhmm(now)}); },S.view.name==="trip"?0:400); };
+    plain.hidden=false; plain.onclick=()=>pick(null);
+    const load=async radius=>{ st.textContent=`מחפש מקומות סביבך${city?` ב${city}`:""}…`; box.innerHTML="";
+      try{ const list=await nearbyPlaces(pos.lat,pos.lng,radius);
+        st.textContent=list.length?"בחר איפה אתה, ונפתח רגע חדש ביומן:":"לא מצאתי מקומות עם שם קרוב אלייך.";
+        box.innerHTML=list.map((p,i)=>poiBtn(p,i)).join(""); box.querySelectorAll(".poi").forEach(b=>b.onclick=()=>pick(list[+b.dataset.i])); }
+      catch(e){ st.textContent="החיפוש לא הצליח (אולי אין אינטרנט). אפשר לנסות שוב, או לשמור רק את הנקודה."; }
+      more.hidden=radius>=600; more.onclick=()=>load(600); };
+    load(200);
+  });
+}
 /* ---------- Diagnostics: a small text file (no photos) to find what went wrong with photos and the route ---------- */
 async function diagnostics(){
   const out={app:"travel-journal-diagnostics",version:"1."+WEB_BUILD,at:new Date().toISOString(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone};
@@ -1861,6 +1916,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [48,"כפתור \"איפה אני?\": רשימה של המקומות האמיתיים סביבך (מסעדות, אתרים, חנויות, כיכרות) ואתה בוחר. גם \"עצרת ב…\" מציע רשימה לבחירה במקום רק שם העיר. תמונות: חיפוש יום-יום שלא מפספס תמונות חדשות, כפתור \"חפש תמונות עכשיו\" ושורה שמראה כמה תמונות נמצאו ונכנסו."],
   [47,"המעקב מתחיל לבד בכל פתיחה של האפליקציה, גם אם עצרת אותו קודם (עצירה ידנית מחזיקה עד הפתיחה הבאה). גם יום לפני הטיול ויום אחריו."],
   [46,"זיהוי מקום כשאתה בתוך מקום גדול (קניון, פארק, מוזיאון, כיכר), וקניונים וחנויות כלבו נוספו לרשימת המקומות."],
   [45,"שינוי התוכנית תוך כדי: חיפוש מקום לפי שם (למשל מלון אחר) כדי להוסיף או להחליף, הצעות של מקומות ליד הסיכה, ולחיצה על נקודה במפה מראה \"מה יש כאן\" להוספה לתוכנית."],
@@ -2161,11 +2217,13 @@ async function showDwellAsk(){
   nat("Notify","clear",{id:4201}).catch(()=>{});
   if(!ask.title){ const c=nearestPlace(ask.lat,ask.lng,40); if(c){ ask.title=c[0]; ask.place=ask.place||c[0]; } }
   const plan=ask.planId?S.items.find(i=>i.id===ask.planId):null, img=assetSrc(plan?.photo);
-  openSheet(`<h2>${ask.title?`נראה שאתה ${esc(atName(ask.title))}`:"נראה שעצרת כאן"}</h2>
+  const cityOnly=!ask.planId&&ask.title&&PLACES.some(p=>p[0]===ask.title);   // only the town's name: let you pick the exact place
+  openSheet(`<h2>${cityOnly?`עצרת ב${esc(ask.title)}. איפה בדיוק?`:ask.title?`נראה שאתה ${esc(atName(ask.title))}`:"נראה שעצרת כאן. איפה?"}</h2>
     ${img?`<img src="${esc(img)}" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px">`:""}
     <div class="pois" id="dpoi"></div>
     <p class="muted" style="margin:0">אתה כאן מ-${esc(ask.time)}${ask.place&&ask.place!==ask.title?` · ${esc(ask.place)}`:""}. להוסיף רגע ליומן? אפשר תמונה, חוויה או שניהם, והמיקום כבר שמור.</p>
     <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="dyes">${ico("cam")}כן, הוסף רגע</button><button class="btn ghost" id="dno">לא עכשיו</button></div></div>`, root=>{
+    if(cityOnly) ask.place=ask.place||ask.title;
     mountPlaceSuggest(root.querySelector("#dpoi"),()=>({lat:ask.lat,lng:ask.lng}),pl=>{ ask.title=pl.name; root.querySelector("h2").textContent=`נראה שאתה ${atName(pl.name)}`; root.querySelectorAll("#dpoi .poi").forEach(b=>b.classList.toggle("on",b.querySelector("b").textContent===pl.name)); }).refresh();
     root.querySelector("#dno").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet(); };
     root.querySelector("#dyes").onclick=async()=>{ await Store.putMeta("dwellAsk",null); closeSheet();
@@ -2187,7 +2245,14 @@ async function enableGallery({quiet=false}={}){
   if(!r.location && !quiet) toast("אין גישה למיקום שבתמונות – אמקם אותן לפי המסלול המוקלט",4500);
   scanGallery(); return true;
 }
-async function disableGallery(){ await Store.putMeta("autoPhotos",{on:false}); toast("צירוף תמונות אוטומטי כבוי"); }
+// During a trip, photos are on unless you switched them off yourself (an old version switched them off on its own
+// when the permission was missing). Asks for the permission once.
+async function galAuto(){
+  if(!NATIVE||!trackTrip()) return; const g=await galleryState(); if(g?.on||g?.by==="user") return;
+  if(await Store.getMeta("galAsked2").catch(()=>null)) return; await Store.putMeta("galAsked2",1);
+  await enableGallery({quiet:true}); refreshPhotoBar();
+}
+async function disableGallery(){ await Store.putMeta("autoPhotos",{on:false,by:"user"}); toast("צירוף תמונות אוטומטי כבוי"); }
 function nearestPlace(lat,lng,maxKm){
   let best=null, bd=maxKm; for(const p of PLACES){ if(Math.abs(p[2]-lat)>1||Math.abs(p[3]-lng)>1.5) continue; const d=hav([lng,lat],[p[3],p[2]]); if(d<bd){ bd=d; best=p; } } return best;
 }
@@ -2382,21 +2447,33 @@ async function rebuildJournalNow(tripId){
   return n;
 }
 
-async function scanGallery(){
-  if(!NATIVE || Gal.busy || document.hidden) return;
+async function scanGallery({full=false}={}){
+  if(!NATIVE || Gal.busy || document.hidden) return null;
   Gal.busy=true;                                           // claimed before any await: two scans at once would add photos twice
-  const st=await galleryState(); if(!st?.on){ Gal.busy=false; return; }
-  let added=0;
+  const st=await galleryState(); if(!st?.on){ Gal.busy=false; return {off:true}; }
+  let added=0, found=0, known=0, err=null;
   try{
     const today=todayStr(), done=new Set((await Store.getMeta("galleryDone"))||[]);
     // Trips happening now or that ended in the last month.
     const trips=[...S.trips.values()].filter(t=>t.start&&!t.deleted&&dayDiff(today,t.start)<=1&&dayDiff(t.end||t.start,today)<=30);
     for(const t of trips){
       const since=parseD(t.start).getTime(), until=parseD(t.end||t.start).getTime()+2*864e5;
-      let res; try{ res=await nat("Gallery","list",{since,until,limit:400}); }catch(e){ if(e?.code==="NOT_AUTHORIZED") await Store.putMeta("autoPhotos",{on:false}); throw e; }
+      // One day at a time: the gallery answers at most 400 photos per question, oldest first, so a single question
+      // for the whole trip missed the newest photos once there were many. Days well past are read once.
+      const doneDays=new Set((await Store.getMeta("galDays:"+t.id).catch(()=>null))||[]), byId=new Map();
+      const lastDay=dayDiff(t.end||t.start,today)>0?ymd(new Date(parseD(t.end||t.start).getTime()+864e5)):today;
+      for(let d=t.start; dayDiff(d,lastDay)>=0; d=ymd(new Date(parseD(d).getTime()+864e5+3*36e5))){
+        if(!full&&doneDays.has(d)) continue;
+        const d0=parseD(d).getTime();
+        let res; try{ res=await nat("Gallery","list",{since:d0+864e5,until:d0+864e5,limit:800}); }
+        catch(e){ if(e?.code==="NOT_AUTHORIZED"){ err="perm"; throw e; } throw e; }   // no permission: say so, don't switch off quietly
+        for(const p of res.photos||[]) byId.set(p.id,p);
+        if(dayDiff(d,today)>=2) doneDays.add(d);
+      }
+      await Store.putMeta("galDays:"+t.id,[...doneDays]);
       // The real capture time: the camera's EXIF time, else MediaStore's DATE_TAKEN. A file that only has the time it
       // reached the phone (sent to you, downloaded) wasn't taken on this trip and stays out.
-      const listed=res.photos||[];
+      const listed=[...byId.values()];
       for(const p of listed){ const e=exifTime(p.exif); p.real = e ?? (p.hasTaken===false ? null : p.taken); p.ok = p.real!=null && p.real>=since && p.real<=until; if(p.ok) p.taken=p.real; }
       await dropStrays(t,listed.filter(p=>p.hasTaken!==undefined&&!p.ok).map(p=>String(p.name||"").toLowerCase()));
       if(!(await Store.getMeta("rebuilt2:"+t.id).catch(()=>null)) && listed.some(p=>p.hasTaken!==undefined)){
@@ -2404,9 +2481,11 @@ async function scanGallery(){
         const n=await rebuildFromPhotos(t.id,{meta}); await Store.putMeta("rebuilt2:"+t.id,1);
         if(n){ toast("סידרתי את היומן מחדש לפי התמונות ✓",3500); if(S.itemsFor===t.id) loadItems(); }
       }
-      const fresh=listed.filter(p=>p.ok&&!done.has(p.id)).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
       const items=(await Store.items(t.id)).filter(i=>!i.deleted), now=Date.now(), hold=new Map();
       const have=new Set(items.filter(i=>i.kind==="stop").flatMap(s=>(s.photos||[]).map(a=>String(a.name||"").toLowerCase())));
+      const okList=listed.filter(p=>p.ok); found+=okList.length; known+=okList.filter(p=>have.has(String(p.name||"").toLowerCase())).length;
+      // A photo marked "done" that isn't in the journal (e.g. reading it failed once) is tried again.
+      const fresh=okList.filter(p=>!have.has(String(p.name||"").toLowerCase())&&(full||!done.has(p.id))).sort((a,b)=>a.taken-b.taken).slice(0,60); if(!fresh.length) continue;
       for(const ph of fresh){
         done.add(ph.id);
         if(have.has(String(ph.name||"").toLowerCase())) continue;   // already in the journal
@@ -2425,9 +2504,47 @@ async function scanGallery(){
       await Store.putMeta("galleryDone",[...done]);
       if(S.itemsFor===t.id) loadItems();
     }
-  }catch(e){ console.error("gallery",e); }
+  }catch(e){ console.error("gallery",e); err=err||String(e?.message||e); }
   finally{ Gal.busy=false; }
+  Gal.last={at:Date.now(),found,known,added,err}; Store.putMeta("galLast",Gal.last).catch(()=>{});
   if(added) toast(`${added===1?"תמונה אחת נוספה":added+" תמונות נוספו"} ליומן מהגלריה ✓`);
+  refreshPhotoBar();
+  return Gal.last;
+}
+// The photos line at the top of the journal and the home screen: is it working, and a button to look now.
+async function photoBarHTML(){
+  if(!NATIVE) return "";
+  const st=await galleryState(), perm=await nat("Gallery","status").catch(()=>null), L=Gal.last||await Store.getMeta("galLast").catch(()=>null);
+  let msg;
+  if(!st?.on) msg="צירוף תמונות אוטומטי כבוי";
+  else if(perm&&!perm.granted) msg="אין לאפליקציה גישה לכל התמונות";
+  else if(L?.err==="perm") msg="אין לאפליקציה גישה לתמונות";
+  else if(L) msg=`תמונות: ${L.found} מהטיול בגלריה · ${L.known+L.added} ביומן${L.err?" · הייתה תקלה בחיפוש":""}`;
+  else msg="תמונות מהגלריה נכנסות ליומן לבד";
+  return `<div class="nowbar"><button class="btn" data-whereami>${ico("here")}איפה אני? בחר מקום</button><button class="btn ghost" data-galscan>${ico("cam")}חפש תמונות עכשיו</button><small>${esc(msg)}</small></div>`;
+}
+function bindPhotoBar(root){
+  root.querySelectorAll("[data-whereami]").forEach(b=>b.onclick=whereAmI);
+  root.querySelectorAll("[data-galscan]").forEach(b=>b.onclick=galScanNow);
+}
+async function refreshPhotoBar(){ for(const box of document.querySelectorAll(".photobar")){ box.innerHTML=await photoBarHTML(); bindPhotoBar(box); } }
+async function galScanNow(){
+  if(Gal.busy){ toast("כבר מחפש תמונות…"); return; }
+  let st=await galleryState(), perm=await nat("Gallery","status").catch(()=>null);
+  if(!st?.on||(perm&&!perm.granted)){
+    if(!(await enableGallery({quiet:true}))){
+      openSheet(`<h2>צריך גישה לתמונות</h2><p>כדי שהתמונות ייכנסו ליומן לבד, האפליקציה צריכה גישה ל<b>כל</b> התמונות (לא רק לתמונות שבוחרים).</p>
+        <p class="muted">בהגדרות: הרשאות › תמונות וסרטונים › <b>לאפשר הכל</b>. אחר כך חוזרים לאפליקציה ולוחצים שוב "חפש תמונות עכשיו".</p>
+        <div class="sheet-actions"><button class="btn" id="gset">פתח את ההגדרות</button></div>`,root=>{ root.querySelector("#gset").onclick=()=>{ closeSheet(); nat("Tracker","openSettings").catch(()=>{}); }; });
+      refreshPhotoBar(); return;
+    }
+    return;   // enableGallery already started a search
+  }
+  toast("מחפש תמונות בגלריה…",2000);
+  const r=await scanGallery({full:true}); if(!r) return;
+  if(r.err==="perm") return galScanNow();
+  if(r.err) toast("החיפוש בגלריה נתקע. נסה שוב בעוד רגע.",4000);
+  else if(!r.added) toast(r.found?`כל ${r.found} התמונות מהטיול כבר ביומן ✓`:"לא מצאתי בגלריה תמונות מימי הטיול",4000);
 }
 if(NATIVE){
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(scanGallery,800); });

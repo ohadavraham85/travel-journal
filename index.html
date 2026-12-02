@@ -217,7 +217,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .place{position:relative}.grip{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--dim);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .grip svg{width:20px;height:20px}.place>.grip{position:absolute;bottom:6px;inset-inline-end:6px;background:rgba(255,255,255,.75);z-index:2}
 .sched .grip{width:30px;height:28px;align-self:start}
-.dragging{box-shadow:0 12px 30px rgba(0,0,0,.28);transform:scale(1.02);opacity:.96;background:var(--card)}
+.flash{animation:flash 1.8s ease}@keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:none}}
+.dragging{box-shadow:0 14px 32px rgba(0,0,0,.25);position:relative;z-index:30;transition:none!important;background:var(--card)}
 .dragph{border:2px dashed var(--accent);border-radius:14px;background:rgba(217,102,28,.06);list-style:none}
 body.dragmode{user-select:none;-webkit-user-select:none}body.dragmode *{touch-action:none}
 .place,.sched li{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
@@ -1285,7 +1286,7 @@ function renderPlan(p,t){
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${S.canWrite?`<span class="grip" data-grip aria-label="גרור כדי להזיז">${GRIP}</span>`:""}${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
        <h4>${esc(x.title)}</h4>${x.text?`<p class="clamp">${esc(x.text)}</p>${x.text.length>140?`<button class="more" data-more>עוד</button>`:""}`:""}
-       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-pmove="${esc(x.id)}">${ico("up")}הזז</button><button class="lnk" data-edit="${esc(x.id)}">עריכה</button><button class="lnk del" data-pdel="${esc(x.id)}" aria-label="מחק">מחק</button>`:""}</div></div></article>`; });
+       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-edit="${esc(x.id)}">עריכה</button><button class="lnk del" data-pdel="${esc(x.id)}" aria-label="מחק">מחק</button>`:""}</div></div></article>`; });
     html+=`</div></section>`;
   }
   p.innerHTML=html; bindCommon(p);
@@ -1300,8 +1301,8 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>removeItem(b.dataset.pdel));
   p.querySelectorAll("[data-sdel]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.sdel.split(":"); schedRowDelete(id,+i); });
   if(S.canWrite){
-    dragSort({root:p,item:"article.place",grip:".place>.grip",zone:".day",list:".dbody",onDrop:el=>{ const sec=el.closest(".day"); planDropped(el.id.slice(3),sec.id.slice(4),[...sec.querySelectorAll("article.place")].map(a=>a.id.slice(3))); }});
-    dragSort({root:p,item:".sched li",grip:".sgrip",zone:".sched",list:null,onDrop:el=>{ const ol=el.closest(".sched"); schedDropped(ol.dataset.dayid,[...ol.querySelectorAll("li")].map(li=>+li.dataset.i)); }});
+    dragSort({root:p,item:"article.place",grip:".place>.grip",group:".dbody",onDrop:(el,order)=>{ const x=S.items.find(i=>i.id===el.id.slice(3)); if(x) planDropped(x.id,x.date||"",order.map(a=>a.id.slice(3))); }});
+    dragSort({root:p,item:".sched li",grip:".sgrip",group:".sched",onDrop:(el,order)=>schedDropped(el.closest(".sched").dataset.dayid,order.map(li=>+li.dataset.i))});
   }
   p.querySelectorAll("[data-paste]").forEach(b=>b.onclick=()=>pasteRouteSheet(todayStr()));
   p.querySelectorAll("[data-locate]").forEach(b=>b.onclick=()=>locateMissing(b));
@@ -1482,45 +1483,42 @@ async function schedRowDelete(dayId,i){
 }
 // Lines of a day's schedule that mention a place: any word of its name (also with ל/ב/ה/ו/מ before it).
 /* ---------- Drag with a finger: hold the ⠿ and move it up or down (or onto another day); the hours rearrange ---------- */
-function dragSort({root,item,grip,zone,list,onDrop}){
-  // Lifts `el` and follows the finger; returns {move(y), end()}.
-  const begin=(el,y0)=>{
-    const r=el.getBoundingClientRect(), dy=y0-r.top, home=el.closest(zone);
-    const ph=document.createElement(el.tagName==="LI"?"li":"div"); ph.className="dragph"; ph.style.height=r.height+"px"; el.after(ph);
-    el.classList.add("dragging"); document.body.classList.add("dragmode");
-    Object.assign(el.style,{position:"fixed",left:r.left+"px",top:r.top+"px",width:r.width+"px",zIndex:60,pointerEvents:"none",margin:0});
-    let y=y0, openT=null, openSec=null;
-    const place=()=>{ el.style.top=(y-dy)+"px";
-      const under=document.elementFromPoint(r.left+r.width/2,y); const z=under?.closest(zone); if(!z) return;
-      if(!list&&z!==home) return;                                           // schedule lines stay in their day
-      if(z.classList.contains("shut")&&z!==openSec){ clearTimeout(openT); openSec=z; openT=setTimeout(()=>{ z.classList.remove("shut"); S.popen?.add(z.id.slice(4)); },450); }
-      const other=under.closest(item);
-      if(other&&other!==el&&z.contains(other)){ const o=other.getBoundingClientRect(); y<o.top+o.height/2?other.before(ph):other.after(ph); return; }
-      const its=[...z.querySelectorAll(item)].filter(x=>x!==el), box=list?z.querySelector(list):z;
-      if(!its.length){ if(box&&ph.parentNode!==box) box.append(ph); return; }
-      const first=its[0].getBoundingClientRect(), last=its[its.length-1].getBoundingClientRect();
-      if(y<first.top) its[0].before(ph); else if(y>last.bottom) its[its.length-1].after(ph); };
-    const tick=setInterval(()=>{ const m=80; if(y<m) window.scrollBy(0,-16); else if(y>innerHeight-m) window.scrollBy(0,16); else return; place(); },30);
-    return { move(ny){ y=ny; place(); }, end(){ clearInterval(tick); clearTimeout(openT);
-      el.classList.remove("dragging"); document.body.classList.remove("dragmode"); el.removeAttribute("style"); ph.replaceWith(el); onDrop(el); } };
+function dragSort({root,item,grip,group,onDrop}){
+  // Only inside its own list (one day's places, or one day's schedule). The others slide aside as you go.
+  const begin=(el,cy)=>{
+    const box=el.closest(group); if(!box) return null;
+    const sibs=[...box.querySelectorAll(item)].filter(x=>x.parentElement===el.parentElement); if(sibs.length<2) return null;
+    const from=sibs.indexOf(el), Y=()=>window.scrollY, rects=sibs.map(x=>{ const b=x.getBoundingClientRect(); return {top:b.top+Y(),h:b.height}; });
+    const gap=Math.max(0,rects[1].top-(rects[0].top+rects[0].h)), step=rects[from].h+gap, py0=cy+Y();
+    const minD=rects[0].top-rects[from].top-12, maxD=rects[sibs.length-1].top+rects[sibs.length-1].h-(rects[from].top+rects[from].h)+12;
+    el.classList.add("dragging"); document.body.classList.add("dragmode"); sibs.forEach(x=>{ if(x!==el) x.style.transition="transform .18s ease"; });
+    let to=from, lastCy=cy;
+    const move=ncy=>{ lastCy=ncy; const d=Math.max(minD,Math.min(maxD,ncy+Y()-py0)); el.style.transform=`translateY(${d}px)`;
+      const c=rects[from].top+rects[from].h/2+d; to=from;
+      for(let i=from+1;i<sibs.length;i++) if(c>rects[i].top+rects[i].h/2) to=i;
+      for(let i=from-1;i>=0;i--) if(c<rects[i].top+rects[i].h/2) to=i;
+      sibs.forEach((x,i)=>{ if(x===el) return; x.style.transform=from<to&&i>from&&i<=to?`translateY(${-step}px)`:to<from&&i>=to&&i<from?`translateY(${step}px)`:""; }); };
+    // Near the top/bottom of the screen, scroll gently (only while the list goes on that way).
+    const tick=setInterval(()=>{ const b=box.getBoundingClientRect(), m=90;
+      if(lastCy<m&&b.top<m) window.scrollBy(0,-8); else if(lastCy>innerHeight-m&&b.bottom>innerHeight-m) window.scrollBy(0,8); else return; move(lastCy); },16);
+    return { move, end(){ clearInterval(tick); document.body.classList.remove("dragmode"); el.classList.remove("dragging");
+      sibs.forEach(x=>{ x.style.transition=""; x.style.transform=""; });
+      if(to===from) return; const order=sibs.slice(); order.splice(from,1); order.splice(to,0,el); onDrop(el,order); } };
   };
-  // 1) The ⠿ handle: drag at once.
   root.querySelectorAll(grip).forEach(g=>g.addEventListener("pointerdown",e=>{
     const el=g.closest(item); if(!el||e.button>0) return; e.preventDefault(); try{ g.setPointerCapture(e.pointerId); }catch(_){}
-    const d=begin(el,e.clientY); navigator.vibrate?.(15);
+    const d=begin(el,e.clientY); if(!d) return; navigator.vibrate?.(15);
     const mv=ev=>d.move(ev.clientY), up=()=>{ g.removeEventListener("pointermove",mv); g.removeEventListener("pointerup",up); g.removeEventListener("pointercancel",up); d.end(); };
     g.addEventListener("pointermove",mv); g.addEventListener("pointerup",up); g.addEventListener("pointercancel",up); }));
-  // 2) Anywhere on it: press and hold half a second (a short buzz), then drag. A normal swipe still scrolls.
   root.querySelectorAll(item).forEach(el=>{
     let timer=null, d=null, sx=0, sy=0;
     el.addEventListener("touchstart",e=>{ if(e.touches.length!==1||e.target.closest(grip)||e.target.closest("input,textarea,select")) return;
       const t=e.touches[0]; sx=t.clientX; sy=t.clientY; clearTimeout(timer);
-      timer=setTimeout(()=>{ timer=null; d=begin(el,sy); navigator.vibrate?.(30); },450); },{passive:true});
+      timer=setTimeout(()=>{ timer=null; d=begin(el,sy); if(d) navigator.vibrate?.(30); },400); },{passive:true});
     el.addEventListener("touchmove",e=>{ const t=e.touches[0];
       if(d){ if(e.cancelable) e.preventDefault(); d.move(t.clientY); return; }
       if(timer&&(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10)){ clearTimeout(timer); timer=null; } },{passive:false});
     const fin=()=>{ clearTimeout(timer); timer=null; if(!d) return; const x=d; d=null; x.end();
-      // the finger lifted over a button: don't press it
       const eat=ev=>{ ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener("click",eat,true); setTimeout(()=>window.removeEventListener("click",eat,true),400); };
     el.addEventListener("touchend",fin); el.addEventListener("touchcancel",fin);
     el.addEventListener("contextmenu",e=>e.preventDefault());
@@ -2430,6 +2428,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [59,"גרירה חדשה וחלקה: לחיצה ארוכה וגרירה בתוך אותו יום בלבד – שאר המקומות זזים הצידה, והשעות, סדר היום והתזכורות מתעדכנים לבד. כפתור \"הזז\" הוסר. העברה ליום אחר דרך \"עריכה\": היום החדש נפתח ומראה איפה המקום נמצא."],
   [58,"גרירה קלה יותר: לוחצים לחיצה ארוכה (חצי שנייה) על מקום או על שורה בסדר היום – הטלפון רוטט – וגוררים למעלה או למטה. השעות מסתדרות לבד."],
   [57,"מחיקה ישר מהרשימה: כפתור \"מחק\" על כל מקום בתוכנית ו-× ליד כל שורה בסדר היום, בלי להיכנס לעריכה. מחיקת מקום מוחקת גם את השורות שלו בסדר היום, ויש \"בטל\" למקרה של טעות."],
   [56,"גרירה עם האצבע: מחזיקים את ⠿ ליד מקום או שורה בסדר היום ומזיזים למעלה/למטה – השעות מסתדרות לבד (וגם סדר היום והתזכורות). אפשר לגרור מקום ליום אחר. כותרת היום בסדר הנכון: מאיפה יוצאים ← לאן נוסעים (קרקוב ← ורשה)."],
@@ -3248,6 +3247,10 @@ function planSheet(item,preset={}){
       try{ if(newPhoto){ b.textContent="שומר תמונה…"; photo=await storeFile(newPhoto.file,1800); } }catch(err){ toast("שמירת התמונה נכשלה"); }
       const data={kind:"plan",type:root.querySelector("input[name=ptype]:checked")?.value||"visit",title,date:root.querySelector("#pdate").value,time:root.querySelector("#ptime").value,place:root.querySelector("#pplace").value.trim(),text:root.querySelector("#ptext").value.trim(),rate:root.querySelector("#prate").value.trim(),closed:root.querySelector("#pclosed").value.trim(),done:root.querySelector("#pdone")?.checked||false,photo:photo?refOut(photo):null,...locValue(root,loc)};
       if(await save(item?.id||null,data)){ closeSheet();
+        if(item&&data.date!==(item.date||"")){   // moved to another day: open that day and show it there
+          if(data.date) S.popen?.add(data.date); renderTripBody();
+          setTimeout(()=>{ const el=document.getElementById("it-"+item.id); if(el){ el.scrollIntoView({behavior:"smooth",block:"center"}); el.classList.add("flash"); setTimeout(()=>el.classList.remove("flash"),1800); } },120);
+          toast(data.date?`הועבר ל${dayLabel(t,data.date).split(" · ")[0]}${data.time?` ב-${data.time}`:""} ✓ (גם בסדר היום)`:"הועבר ל\"אולי\" ✓",3000); }
         const d=item&&data.date===item.date&&t2m(data.time)!=null&&t2m(item.time)!=null?t2m(data.time)-t2m(item.time):0;
         if(d&&root.querySelector("#pshf")?.checked){ const n=await shiftAfter(item.date,item.time,d,{planId:item.id}); if(n) toast(`כל מה שאחריו באותו יום זז ב-${Math.abs(d)} דקות ✓`,2600); } }
       else { b.disabled=false; b.textContent="שמור"; } };

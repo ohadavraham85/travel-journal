@@ -207,11 +207,17 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .srow{border:0;background:none;font:inherit;color:inherit;text-align:start;padding:0;cursor:pointer}
 .sched li.past{opacity:.5}.sbell{border:0;background:none;color:var(--dim);padding:0 4px;display:grid;align-self:start}.sbell svg{width:19px;height:19px}.sbell.on{color:var(--accent)}
 .schednote{display:flex;gap:6px;align-items:center;margin:4px 0 0;font-size:.82rem;color:var(--muted)}.schednote svg{width:14px;height:14px;flex:none}
-.sched li{display:grid;grid-template-columns:56px 1fr auto;gap:10px;padding-block:6px;position:relative}
+.sched li{display:grid;grid-template-columns:56px 1fr auto auto;gap:10px;padding-block:6px;position:relative}
 .sched li::before{content:"";position:absolute;inset-inline-start:-23px;top:12px;width:10px;height:10px;border-radius:50%;background:#fff;border:3px solid var(--c)}
 .sched .h{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .place{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px;background:var(--bg2);border-radius:14px;padding:10px;align-items:start}
 .place.noimg{grid-template-columns:1fr}
+.place{position:relative}.grip{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--dim);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.grip svg{width:20px;height:20px}.place>.grip{position:absolute;bottom:6px;inset-inline-end:6px;background:rgba(255,255,255,.75);z-index:2}
+.sched .grip{width:30px;height:28px;align-self:start}
+.dragging{box-shadow:0 12px 30px rgba(0,0,0,.28);transform:scale(1.02);opacity:.96;background:var(--card)}
+.dragph{border:2px dashed var(--accent);border-radius:14px;background:rgba(217,102,28,.06);list-style:none}
+body.dragmode{user-select:none;-webkit-user-select:none}
 .place .ph{width:96px;aspect-ratio:1;border-radius:10px;overflow:hidden;border:0;padding:0;background:var(--card2);grid-column:2;grid-row:1}
 .place .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .place .inf{display:grid;gap:4px;min-width:0;padding:2px;grid-column:1;grid-row:1}
@@ -485,6 +491,7 @@ const ICONS = {
   here:'<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/>',
 };
+const GRIP='<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g></svg>';
 const ico = (k,cls="") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${ICONS[k]||ICONS.other}</svg>`;
 const PLAN_TYPES = {visit:"ביקור",nature:"טבע",stay:"לינה",food:"אוכל",shop:"קניות",flight:"טיסה",car:"נסיעה",other:"אחר"};
 const TYPE_C = {visit:"#3C6E8F",nature:"#4F7A3A",stay:"#7A5C3E",food:"#C2620F",shop:"#B5473A",flight:"#B8531A",car:"#2E7D6B",other:"#66654F"};
@@ -1268,10 +1275,10 @@ function renderPlan(p,t){
     list.sort((a,b)=>(!a.time)-(!b.time));   // places with an hour in hour order; the ones without go last
     const mini=list.length?`<div class="dmini">${list.slice(0,4).map(x=>`${x.done?"✓ ":""}${esc(x.title)}`).join(" · ")}${list.length>4?` ועוד ${list.length-4}`:""}</div>`:"";
     html+=`<section class="day${isToday?" today":""}${dopen?"":" shut"}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead" data-pday="${esc(d)}" role="button" tabindex="0" aria-expanded="${dopen}"><span class="chv">${ico("chev")}</span>${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${stTitle?`<h3>${esc(stTitle)}</h3>`:""}${stSum?`<p>${esc(stSum)}</p>`:""}${mini}</div><div class="dbody">`;
-    if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched">${info.schedule.map((s,i)=>{ const timed=/^\d\d?:\d\d/.test(s.t||""), past=d<todayStr()||(isToday&&timed&&s.t.padStart(5,"0")<hhmm(new Date())), muted=(info.mute||[]).some(m=>m===i||m===schedKey(s));
-        return `<li class="${past?"past":""}"><span class="h">${esc(s.t)}</span>${S.canWrite?`<button class="srow" data-srow="${esc(info.id)}:${i}">${esc(s.x)}</button>`:`<span>${esc(s.x)}</span>`}${NATIVE&&S.canWrite&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}${S.canWrite?`<p class="schednote">לחיצה על שורה: לשנות שעה, להזיז ליום אחר או למחוק.</p><div class="acts" style="margin:0"><button class="lnk" data-sadd="${esc(d)}">${ico("plus")}הוסף לסדר היום</button><button class="lnk" data-dedit="${esc(info.id)}">עריכת היום ומחיקת שורות</button></div>`:""}`:""}`; }
+    if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched" data-dayid="${esc(info.id)}">${info.schedule.map((s,i)=>{ const timed=/^\d\d?:\d\d/.test(s.t||""), past=d<todayStr()||(isToday&&timed&&s.t.padStart(5,"0")<hhmm(new Date())), muted=(info.mute||[]).some(m=>m===i||m===schedKey(s));
+        return `<li class="${past?"past":""}" data-i="${i}"><span class="h">${esc(s.t)}</span>${S.canWrite?`<button class="srow" data-srow="${esc(info.id)}:${i}">${esc(s.x)}</button>`:`<span>${esc(s.x)}</span>`}${NATIVE&&S.canWrite&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}${S.canWrite?`<span class="grip sgrip" aria-label="גרור כדי להזיז">${GRIP}</span>`:""}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}${S.canWrite?`<p class="schednote">לחיצה על שורה: לשנות שעה, להזיז ליום אחר או למחוק.</p><div class="acts" style="margin:0"><button class="lnk" data-sadd="${esc(d)}">${ico("plus")}הוסף לסדר היום</button><button class="lnk" data-dedit="${esc(info.id)}">עריכת היום ומחיקת שורות</button></div>`:""}`:""}`; }
     list.forEach((x,i)=>{ const tc=TYPE_C[x.type]||TYPE_C.other; const ph=assetSrc(x.photo); const big=i===0&&ph;
-      html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
+      html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${S.canWrite?`<span class="grip" data-grip aria-label="גרור כדי להזיז">${GRIP}</span>`:""}${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
        <h4>${esc(x.title)}</h4>${x.text?`<p class="clamp">${esc(x.text)}</p>${x.text.length>140?`<button class="more" data-more>עוד</button>`:""}`:""}
        <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-pmove="${esc(x.id)}">${ico("up")}הזז</button><button class="lnk" data-edit="${esc(x.id)}">עריכה</button>`:""}</div></div></article>`; });
@@ -1286,6 +1293,10 @@ function renderPlan(p,t){
   if(!S.scrolledToday){ S.scrolledToday=true; const el=document.getElementById("day-"+todayStr()); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),350); }
   p.querySelectorAll("[data-srow]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.srow.split(":"), day=S.items.find(x=>x.id===id); if(day) schedRowSheet(day,+i); });
   p.querySelectorAll("[data-sadd]").forEach(b=>b.onclick=()=>schedAddSheet(b.dataset.sadd));
+  if(S.canWrite){
+    dragSort({root:p,item:"article.place",grip:".place>.grip",zone:".day",list:".dbody",onDrop:el=>{ const sec=el.closest(".day"); planDropped(el.id.slice(3),sec.id.slice(4),[...sec.querySelectorAll("article.place")].map(a=>a.id.slice(3))); }});
+    dragSort({root:p,item:".sched li",grip:".sgrip",zone:".sched",list:null,onDrop:el=>{ const ol=el.closest(".sched"); schedDropped(ol.dataset.dayid,[...ol.querySelectorAll("li")].map(li=>+li.dataset.i)); }});
+  }
   p.querySelectorAll("[data-paste]").forEach(b=>b.onclick=()=>pasteRouteSheet(todayStr()));
   p.querySelectorAll("[data-locate]").forEach(b=>b.onclick=()=>locateMissing(b));
   p.querySelectorAll("[data-dedit]").forEach(b=>b.onclick=()=>{ const d=S.items.find(i=>i.id===b.dataset.dedit); if(d) dayEditSheet(d); });
@@ -1432,6 +1443,67 @@ async function removeItem(id){
       if(rel.size||nt!==(day.title||"")) setTimeout(()=>dayEditSheet(day,{checked:rel,title:nt,note:`מחקת את "${prev.title}". אלה השורות שקשורות אליו בסדר היום – הן מסומנות למחיקה. אפשר לסמן עוד או להוריד סימון.`}),350); } }
 }
 // Lines of a day's schedule that mention a place: any word of its name (also with ל/ב/ה/ו/מ before it).
+/* ---------- Drag with a finger: hold the ⠿ and move it up or down (or onto another day); the hours rearrange ---------- */
+function dragSort({root,item,grip,zone,list,onDrop}){
+  root.querySelectorAll(grip).forEach(g=>g.addEventListener("pointerdown",e=>{
+    const el=g.closest(item); if(!el||e.button>0) return; e.preventDefault(); try{ g.setPointerCapture(e.pointerId); }catch(_){}
+    const r=el.getBoundingClientRect(), dy=e.clientY-r.top, home=el.closest(zone);
+    const ph=document.createElement(el.tagName==="LI"?"li":"div"); ph.className="dragph"; ph.style.height=r.height+"px"; el.after(ph);
+    el.classList.add("dragging"); document.body.classList.add("dragmode");
+    Object.assign(el.style,{position:"fixed",left:r.left+"px",top:r.top+"px",width:r.width+"px",zIndex:60,pointerEvents:"none",margin:0});
+    let y=e.clientY, openT=null, openSec=null;
+    const place=()=>{ el.style.top=(y-dy)+"px";
+      const under=document.elementFromPoint(r.left+r.width/2,y); const z=under?.closest(zone); if(!z) return;
+      if(!list&&z!==home) return;                                           // schedule lines stay in their day
+      if(z.classList.contains("shut")&&z!==openSec){ clearTimeout(openT); openSec=z; openT=setTimeout(()=>{ z.classList.remove("shut"); S.popen?.add(z.id.slice(4)); },450); }
+      const other=under.closest(item);
+      if(other&&other!==el&&z.contains(other)){ const o=other.getBoundingClientRect(); y<o.top+o.height/2?other.before(ph):other.after(ph); return; }
+      const its=[...z.querySelectorAll(item)].filter(x=>x!==el), box=list?z.querySelector(list):z;
+      if(!its.length){ if(box&&ph.parentNode!==box) box.append(ph); return; }
+      const first=its[0].getBoundingClientRect(), last=its[its.length-1].getBoundingClientRect();
+      if(y<first.top) its[0].before(ph); else if(y>last.bottom) its[its.length-1].after(ph); };
+    const tick=setInterval(()=>{ const m=70; if(y<m) window.scrollBy(0,-14); else if(y>innerHeight-m) window.scrollBy(0,14); else return; place(); },30);
+    const move=ev=>{ y=ev.clientY; place(); };
+    const up=()=>{ clearInterval(tick); clearTimeout(openT); g.removeEventListener("pointermove",move); g.removeEventListener("pointerup",up); g.removeEventListener("pointercancel",up);
+      el.classList.remove("dragging"); document.body.classList.remove("dragmode"); el.removeAttribute("style"); ph.replaceWith(el); onDrop(el); };
+    g.addEventListener("pointermove",move); g.addEventListener("pointerup",up); g.addEventListener("pointercancel",up);
+  }));
+}
+// A place dropped at a new spot. Same day: the day's hours stay where they were and the places take them in the new
+// order. Another day: it gets an hour between its new neighbours. The schedule lines and reminders follow.
+async function planDropped(id,date,order){
+  const x=S.items.find(i=>i.id===id); if(!x) return; const now=Date.now(), strip=o=>{ const c={...o}; delete c._n; delete c.tripId; return c; };
+  const list=order.map(k=>S.items.find(i=>i.id===k)).filter(Boolean), was=plansOf(S.items).filter(p=>(p.date||"")===(x.date||"")).map(p=>p.id);
+  if(date===(x.date||"")&&was.join()===order.join()) return;
+  const times=new Map();
+  if(date===(x.date||"")){ const slots=list.filter(p=>t2m(p.time)!=null).map(p=>p.time.padStart(5,"0")).sort(); let k=0;
+    for(const p of list) if(t2m(p.time)!=null) times.set(p.id,slots[k++]); }
+  else for(const p of list) if(t2m(p.time)!=null&&p.id!==id) times.set(p.id,p.time);
+  if(!times.has(id)&&(t2m(x.time)!=null||date!==(x.date||""))){        // between the neighbours' hours
+    const i=order.indexOf(id), prev=[...order.slice(0,i)].reverse().map(k=>times.get(k)).find(Boolean), next=order.slice(i+1).map(k=>times.get(k)).find(Boolean);
+    const a=t2m(prev), b=t2m(next), m=a!=null&&b!=null?Math.round((a+b)/10)*5:a!=null?a+60:b!=null?Math.max(b-60,0):t2m(x.time);
+    if(m!=null) times.set(id,m2t(m)); }
+  const out=[], day=S.items.find(i=>i.kind==="day"&&i.date===date);
+  const sch=day?.schedule?[...day.schedule]:null; let schCh=false;
+  list.forEach((p,n)=>{ const nt=times.get(p.id)??p.time??"", c={...strip(p),ord:n,updatedAt:now}; if(p.id===id) c.date=date;
+    if(nt!==(p.time||"")||p.id===id) c.time=nt;
+    if(sch&&p.date===date&&nt&&nt!==(p.time||"")){ const ri=schedIndex(day,p); if(ri>=0){ sch[ri]={...sch[ri],t:nt}; schCh=true; } }
+    if(c.time!==p.time||c.ord!==p.ord||c.date!==p.date) out.push(c); });
+  if(schCh) out.push({...strip(day),schedule:sortSched(sch),updatedAt:now});
+  if(date!==(x.date||"")){ const moved=out.find(c=>c.id===id); out.push(...schedFollow(x,moved)); }   // its line moves to the new day
+  await saveRaw(out);
+  const nt=times.get(id); toast(date!==(x.date||"")?`הועבר ל${dayLabel(currentTrip(),date).split(" · ")[0]}${nt?` ב-${nt}`:""} ✓`:"הסדר והשעות עודכנו ✓",2000);
+}
+// A schedule line dropped at a new spot: the hours stay in place and the lines take them in the new order; the places
+// that belong to those lines get the new hours too.
+async function schedDropped(dayId,order){
+  const day=S.items.find(i=>i.id===dayId); if(!day||order.every((v,i)=>v===i)) return; const now=Date.now(), strip=o=>{ const c={...o}; delete c._n; delete c.tripId; return c; };
+  const rows=order.map(i=>day.schedule[i]), slots=rows.filter(r=>t2m(r.t)!=null).map(r=>r.t.padStart(5,"0")).sort(); let k=0;
+  const plans=plansOf(S.items).filter(p=>p.date===day.date), link=new Map(); plans.forEach(p=>{ const i=schedIndex(day,p); if(i>=0) link.set(i,p); });
+  const out=[], nrows=order.map(i=>{ const r=day.schedule[i]; if(t2m(r.t)==null) return r; const nt=slots[k++];
+    const p=link.get(i); if(p&&nt!==(p.time||"").padStart(5,"0")) out.push({...strip(p),time:nt,updatedAt:now}); return {...r,t:nt}; });
+  out.push({...strip(day),schedule:nrows,updatedAt:now}); await saveRaw(out); toast("סדר היום עודכן ✓",1600);
+}
 const t2m=t=>{ const m=String(t||"").match(/^(\d\d?):(\d\d)/); return m?(+m[1])*60+(+m[2]):null; };
 const m2t=m=>`${String(Math.floor(((m%1440)+1440)%1440/60)).padStart(2,"0")}:${String(((m%60)+60)%60).padStart(2,"0")}`;
 // One thing moved by `delta` minutes: everything after it that day (schedule and places) moves the same, so the day stays in order.
@@ -1457,11 +1529,16 @@ function liveTitle(day,items){
   const has=seg=>{ const sw=normTxt(seg).split(" ").filter(w=>w.length>=3); if(!sw.length) return true; const g=ALIAS.find(g=>sw.some(w=>g.includes(w)));
     const alts=g?g:sw; return alts.some(a=>content.includes(a)||words.some(w=>w.startsWith(a))); };
   const parts=day.title.split(/\s*(?:←|→)\s*/); if(parts.length<2) return {title:day.title,stale:false};
-  const keep=parts.filter(has); if(!keep.length||keep.length===parts.length) return {title:day.title,stale:false};
+  const keep0=parts.filter(has), gone=parts.filter(p=>!has(p)), keep=keep0.length?keep0:parts;
   // …and the cities the day's places are in now (in hour order), e.g. "קרקוב ← ורשה".
-  const cities=plansOf(items).filter(p=>p.date===day.date&&p.lat!=null&&p.type!=="stay"&&p.type!=="flight").map(p=>hebCity(nearestPlace(p.lat,p.lng,40)?.[0]||"")).filter(Boolean);
-  const all=[...cities,...keep].filter((x,i,a)=>a.findIndex(y=>normTxt(hebCity(y))===normTxt(hebCity(x)))===i);
-  return {title:all.join(" ← "),stale:true,gone:parts.filter(p=>!has(p))};
+  const cities=plansOf(items).filter(p=>p.date===day.date&&p.lat!=null&&p.type!=="stay"&&p.type!=="flight").sort((a,b)=>(!a.time)-(!b.time)).map(p=>hebCity(nearestPlace(p.lat,p.lng,40)?.[0]||"")).filter(Boolean);
+  const lastRow=(day.schedule||[]).slice(-1)[0]?.x||"", dest=lastRow.match(/^(?:נסיעה|טיסה|חזרה)\s+(?:ל|אל\s+)?(.+)$/)?.[1];
+  const destH=dest?hebCity(dest.replace(/\s*\(.*$/,"")):"";
+  let all=(gone.length?[...cities,...keep]:keep).map(x=>hebCity(x)||x).filter((x,i,a)=>a.indexOf(x)===i);
+  if(destH&&all.includes(destH)) all=[...all.filter(x=>x!==destH),destH];      // where the day ends goes last
+  const t=all.join(" ← "); if(t===day.title) return {title:day.title,stale:false};
+  return {title:t,stale:true,gone};
+
 }
 function relRows(day,title){
   let words=normTxt(title).split(" ").filter(w=>w.length>=3); const out=new Set(); if(!words.length) return out;
@@ -1563,9 +1640,9 @@ function pasteRouteSheet(date){
         items.push({id:uid(),kind:"plan",type:PTYPE_GUESS(p.name),title:p.name,addr:p.addr||p.latin||"",date,time:p.t,place:hit?(nearestPlace(hit.lat,hit.lng,40)?.[0]||hit.city||""):"",text:[p.addr,p.stayTxt?`זמן ביקור: ${p.stayTxt}`:""].filter(Boolean).join(" · "),...(hit?{lat:hit.lat,lng:hit.lng}:{}),createdAt:now+i,updatedAt:now}); }
       const day=dayOf(date), sch=plan.map(p=>({t:p.t,x:p.name})), c=day?{...day}:null; if(c){ delete c._n; delete c.tripId; }
       // The day's title and summary say what's in it now: "קרקוב ← ורשה", and the places.
-      const cities=[...new Set(items.filter(x=>x.kind==="plan"&&x.lat!=null).map(x=>hebCity(nearestPlace(x.lat,x.lng,40)?.[0]||x.place||"")).filter(Boolean))];
+      const cities=[...new Set(items.filter(x=>x.kind==="plan"&&x.lat!=null&&x.type!=="stay"&&x.type!=="flight").sort((a,b)=>(!a.time)-(!b.time)||String(a.time).localeCompare(String(b.time))).map(x=>hebCity(nearestPlace(x.lat,x.lng,40)?.[0]||x.place||"")).filter(Boolean))];
       const endTo=(plan.find(p=>p.endRow)?.name||"").match(/^(?:נסיעה|טיסה|חזרה)\s+(?:ל|אל\s+)?(.+)$/)?.[1], dest=endTo?hebCity(endTo.replace(/\s*\(.*$/,"")):"";
-      const nTitle=rep&&(cities.length||dest)?[...cities,dest].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" ← "):null;
+      const nTitle=rep&&(cities.length||dest)?[...cities.filter(c=>c!==dest),dest].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" ← "):null;
       const nSum=rep?`${places.slice(0,4).map(p=>p.name).join(", ")}${places.length>4?` ועוד ${places.length-4}`:""}.${dest?` בסוף: ${plan.find(p=>p.endRow).name}.`:""}`:null;
       const extra={...(nTitle?{title:nTitle}:{}),...(nSum?{summary:nSum}:{})};
       items.push(c?{...c,...extra,schedule:rep?sch:sortSched([...(c.schedule||[]),...sch]),mute:rep?[]:(c.mute||[]),updatedAt:now}:{id:uid(),kind:"day",date,...extra,schedule:sch,createdAt:now,updatedAt:now});
@@ -2298,6 +2375,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [56,"גרירה עם האצבע: מחזיקים את ⠿ ליד מקום או שורה בסדר היום ומזיזים למעלה/למטה – השעות מסתדרות לבד (וגם סדר היום והתזכורות). אפשר לגרור מקום ליום אחר. כותרת היום בסדר הנכון: מאיפה יוצאים ← לאן נוסעים (קרקוב ← ורשה)."],
   [55,"שינוי שעה של מקום או שורה בסדר היום מזיז גם את כל מה שאחריו באותו יום (אפשר לבטל בסימון). מקומות בלי שעה יורדים לסוף היום. כותרת היום מתעדכנת לבד כשמקום יוצא מהיום, ו\"מסלול מטקסט\" כותב כותרת ותקציר חדשים (למשל קרקוב ← ורשה)."],
   [54,"מסלול מטקסט: חיפוש המקומות במפה תוקן (חיפש ליד המקום הלא נכון) ויש שירות גיבוי. כפתור \"מצא מיקום ל-… מקומות\" בתכנון למקומות שנשארו בלי מיקום, ו\"נווט בגוגל מפות\" לפי הכתובת גם לפני שנמצא מיקום."],
   [53,"\"מסלול מטקסט\" בלשונית התכנון: מדביקים מסלול (למשל מצ׳אט) והאפליקציה בונה ממנו את סדר היום עם שעות, מוסיפה כל מקום לתוכנית ומוצאת אותו על המפה, ובסוף היום הנסיעה הלאה."],

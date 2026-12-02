@@ -1259,7 +1259,7 @@ function renderPlan(p,t){
   // Which days are open: during the trip today's day, otherwise all of them; remembered while the trip is open.
   if(S.popenFor!==t.id){ S.popenFor=t.id; S.popen=new Set(dates.includes(todayStr())?[todayStr()]:dates); S.pknown=new Set(dates); }
   for(const d of dates) if(!S.pknown.has(d)){ S.pknown.add(d); S.popen.add(d); }   // a day that just got its first place opens
-  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span>${S.canWrite?`<button class="lnk" data-paste>${ico("plus")}מסלול מטקסט</button>`:""}<button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
+  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span>${S.canWrite?`<button class="lnk" data-paste>${ico("plus")}מסלול מטקסט</button>`:""}${S.canWrite&&plans.some(x=>x.lat==null&&x.type!=="flight")?`<button class="lnk go" data-locate>${ico("pin")}מצא מיקום ל-${plans.filter(x=>x.lat==null&&x.type!=="flight").length} מקומות</button>`:""}<button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
   for(const d of dates){
     const list=plans.filter(x=>(x.date||"")===d), info=days.find(x=>x.date===d), c=dayColor(t,d);
     const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key), isToday=d===todayStr(), dopen=S.popen.has(d);
@@ -1272,7 +1272,7 @@ function renderPlan(p,t){
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
        <h4>${esc(x.title)}</h4>${x.text?`<p class="clamp">${esc(x.text)}</p>${x.text.length>140?`<button class="more" data-more>עוד</button>`:""}`:""}
-       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-pmove="${esc(x.id)}">${ico("up")}הזז</button><button class="lnk" data-edit="${esc(x.id)}">עריכה</button>`:""}</div></div></article>`; });
+       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-pmove="${esc(x.id)}">${ico("up")}הזז</button><button class="lnk" data-edit="${esc(x.id)}">עריכה</button>`:""}</div></div></article>`; });
     html+=`</div></section>`;
   }
   p.innerHTML=html; bindCommon(p);
@@ -1285,6 +1285,7 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-srow]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.srow.split(":"), day=S.items.find(x=>x.id===id); if(day) schedRowSheet(day,+i); });
   p.querySelectorAll("[data-sadd]").forEach(b=>b.onclick=()=>schedAddSheet(b.dataset.sadd));
   p.querySelectorAll("[data-paste]").forEach(b=>b.onclick=()=>pasteRouteSheet(todayStr()));
+  p.querySelectorAll("[data-locate]").forEach(b=>b.onclick=()=>locateMissing(b));
   p.querySelectorAll("[data-dedit]").forEach(b=>b.onclick=()=>{ const d=S.items.find(i=>i.id===b.dataset.dedit); if(d) dayEditSheet(d); });
   p.querySelectorAll("[data-pmove]").forEach(b=>b.onclick=()=>moveSheet(S.items.find(i=>i.id===b.dataset.pmove)));
   p.querySelectorAll("[data-sbell]").forEach(b=>b.onclick=async()=>{ const [id,i]=b.dataset.sbell.split(":"), day=S.items.find(x=>x.id===id); if(!day) return;
@@ -1464,6 +1465,39 @@ function parseRouteText(txt){
   }
   return out;
 }
+/* Finding a place on the map from an address or a name. The reference point is where the trip is that day (or where
+   you are) — not the trip's first place, which may be the airport at home. Two free services, the second as backup. */
+function geoNear(date){
+  const pl=plansOf(S.items).filter(p=>p.lat!=null&&p.type!=="flight"&&p.date);
+  if(date){ const best=pl.slice().sort((a,b)=>Math.abs(dayDiff(a.date,date))-Math.abs(dayDiff(b.date,date)))[0]; if(best&&Math.abs(dayDiff(best.date,date))<=1) return {lat:best.lat,lng:best.lng}; }
+  if(S.me) return {lat:S.me.lat,lng:S.me.lng};
+  const b=pl.slice().sort((a,b)=>Math.abs(dayDiff(a.date,date||todayStr()))-Math.abs(dayDiff(b.date,date||todayStr())))[0];
+  return b?{lat:b.lat,lng:b.lng}:null;
+}
+async function photonSearch(q,near){
+  const r=await fetchT(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5${near?`&lat=${near.lat}&lon=${near.lng}`:""}`,{},9000); if(!r.ok) throw new Error("photon "+r.status);
+  return ((await r.json()).features||[]).map(f=>({name:f.properties?.name||q,lat:+f.geometry.coordinates[1],lng:+f.geometry.coordinates[0],city:f.properties?.city||""}));
+}
+async function geocodePlace(queries,near){
+  const city=near?(nearestPlace(near.lat,near.lng,60)?.[0]||""):"", ok=x=>x&&isFinite(x.lat)&&(!near||hav([near.lng,near.lat],[x.lng,x.lat])<80);
+  for(const q0 of queries.filter(Boolean)){ const qs=city&&!q0.includes(city)?[q0+" "+city,q0]:[q0];
+    for(const q of qs){
+      try{ const hit=(await photonSearch(q,near)).find(ok); if(hit) return hit; }catch(e){}
+      try{ const hit=(await searchPlacesOnline(q,near)).find(ok); await new Promise(r=>setTimeout(r,1100)); if(hit) return hit; }catch(e){} } }
+  return null;
+}
+// Places in the plan that have no spot on the map yet: look them up (by the address saved with them, else the name).
+async function locateMissing(btn){
+  const miss=plansOf(S.items).filter(p=>p.lat==null&&p.type!=="flight"); if(!miss.length) return;
+  btn&&(btn.disabled=true); let n=0, i=0; const out=[], now=Date.now();
+  for(const p of miss){ i++; if(btn) btn.textContent=`מחפש ${i}/${miss.length}…`;
+    const addr=p.addr||String(p.text||"").split(" · ")[0].match(/[A-Za-zĄ-ż].*\d/)?.[0]||"";
+    const hit=await geocodePlace([addr,p.title],geoNear(p.date)); if(!hit) continue; n++;
+    const c={...p,lat:+hit.lat.toFixed(6),lng:+hit.lng.toFixed(6),place:p.place||nearestPlace(hit.lat,hit.lng,40)?.[0]||hit.city||"",updatedAt:now}; delete c._n; delete c.tripId; out.push(c); }
+  if(out.length) await saveRaw(out);
+  toast(n?`נמצא מיקום ל-${n} מקומות ✓${n<miss.length?` (${miss.length-n} לא נמצאו – אפשר לקבוע ב"עריכה")`:""}`:"לא הצלחתי למצוא אותם במפה (אולי אין אינטרנט). אפשר לקבוע מיקום ב\"עריכה\".",4500);
+  renderTripBody();
+}
 const PTYPE_GUESS=n=>/פארק|גן |טיילת|נהר/.test(n)?"nature":/מסעד|קפה|ארוח/.test(n)?"food":/שוק|קניון/.test(n)?"shop":/מלון|לינה/.test(n)?"stay":"visit";
 function pasteRouteSheet(date){
   const t=currentTrip(), days=tripDays(t), d0=days.includes(date)?date:(days.includes(todayStr())?todayStr():days[0]);
@@ -1488,14 +1522,14 @@ function pasteRouteSheet(date){
     root.querySelector("#rcancel").onclick=closeSheet;
     go_.onclick=async()=>{ plan=build(); const date=dsel.value, rep=root.querySelector("#rrep").checked; go_.disabled=true;
       // Where to look for the places: what's already in the trip around that day, else where you are.
-      const withLL=plansOf(S.items).filter(p=>p.lat!=null), near0=withLL.find(p=>p.date===date)||withLL[0]||S.me||null; const near=near0?{lat:near0.lat,lng:near0.lng}:null;
+      const near=geoNear(date);
       const now=Date.now(), items=[], places=plan.filter(p=>!p.lunchRow&&!p.endRow); let i=0, found=0;
       for(const p of places){ i++; go_.textContent=`מאתר במפה ${i}/${places.length}…`;
         const dup=plansOf(S.items).find(x=>normTxt(x.title)===normTxt(p.name));   // already in the plan: just give it this day and hour
         if(dup){ const c={...dup,date,time:p.t,updatedAt:now}; delete c._n; delete c.tripId; items.push(c); found+=dup.lat!=null?1:0; continue; }
-        let hit=null; for(const q of [p.addr,p.latin,p.name].filter(Boolean)){ try{ const l=await searchPlacesOnline(q,near); hit=l.find(x=>!near||hav([near.lng,near.lat],[x.lng,x.lat])<60)||null; }catch(e){} await new Promise(r=>setTimeout(r,1100)); if(hit) break; }
+        const hit=await geocodePlace([p.addr,p.latin,p.name],near);
         if(hit) found++;
-        items.push({id:uid(),kind:"plan",type:PTYPE_GUESS(p.name),title:p.name,date,time:p.t,place:hit?(nearestPlace(hit.lat,hit.lng,40)?.[0]||hit.city||""):"",text:[p.addr,p.stayTxt?`זמן ביקור: ${p.stayTxt}`:""].filter(Boolean).join(" · "),...(hit?{lat:hit.lat,lng:hit.lng}:{}),createdAt:now+i,updatedAt:now}); }
+        items.push({id:uid(),kind:"plan",type:PTYPE_GUESS(p.name),title:p.name,addr:p.addr||p.latin||"",date,time:p.t,place:hit?(nearestPlace(hit.lat,hit.lng,40)?.[0]||hit.city||""):"",text:[p.addr,p.stayTxt?`זמן ביקור: ${p.stayTxt}`:""].filter(Boolean).join(" · "),...(hit?{lat:hit.lat,lng:hit.lng}:{}),createdAt:now+i,updatedAt:now}); }
       const day=dayOf(date), sch=plan.map(p=>({t:p.t,x:p.name})), c=day?{...day}:null; if(c){ delete c._n; delete c.tripId; }
       items.push(c?{...c,schedule:rep?sch:sortSched([...(c.schedule||[]),...sch]),mute:rep?[]:(c.mute||[]),updatedAt:now}:{id:uid(),kind:"day",date,schedule:sch,createdAt:now,updatedAt:now});
       await saveRaw(items); closeSheet(); S.open.add("d"+date); S.popen?.add(date); renderTripBody();
@@ -2223,6 +2257,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [54,"מסלול מטקסט: חיפוש המקומות במפה תוקן (חיפש ליד המקום הלא נכון) ויש שירות גיבוי. כפתור \"מצא מיקום ל-… מקומות\" בתכנון למקומות שנשארו בלי מיקום, ו\"נווט בגוגל מפות\" לפי הכתובת גם לפני שנמצא מיקום."],
   [53,"\"מסלול מטקסט\" בלשונית התכנון: מדביקים מסלול (למשל מצ׳אט) והאפליקציה בונה ממנו את סדר היום עם שעות, מוסיפה כל מקום לתוכנית ומוצאת אותו על המפה, ובסוף היום הנסיעה הלאה."],
   [52,"מחיקת מקום מהתוכנית: נפתח חלון עם השורות של אותו יום בסדר היום – הקשורות למקום מסומנות למחיקה, וגם שמו יורד מכותרת היום. כפתור \"עריכת היום ומחיקת שורות\" מתחת לסדר היום, כדי לנקות כמה שורות בבת אחת."],
   [51,"תכנון גמיש: מחיקה או הזזה של מקום מעדכנת גם את סדר היום, המפה והתזכורות. לחיצה על שורה בסדר היום: לשנות שעה, להעביר יום או למחוק. כפתור \"הזז\" לכל מקום (מוקדם/מאוחר, דחה למחר, יום אחר). במפה: \"הצעות באזור הזה\" – מקומות לראות, לאכול, קפה, טבע וקניות סביב המקום שבמרכז המפה, ישר לתוכנית."],

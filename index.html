@@ -219,7 +219,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .sched .grip{width:30px;height:28px;align-self:start}
 .dragging{box-shadow:0 12px 30px rgba(0,0,0,.28);transform:scale(1.02);opacity:.96;background:var(--card)}
 .dragph{border:2px dashed var(--accent);border-radius:14px;background:rgba(217,102,28,.06);list-style:none}
-body.dragmode{user-select:none;-webkit-user-select:none}
+body.dragmode{user-select:none;-webkit-user-select:none}body.dragmode *{touch-action:none}
+.place,.sched li{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .place .ph{width:96px;aspect-ratio:1;border-radius:10px;overflow:hidden;border:0;padding:0;background:var(--card2);grid-column:2;grid-row:1}
 .place .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .place .inf{display:grid;gap:4px;min-width:0;padding:2px;grid-column:1;grid-row:1}
@@ -1482,13 +1483,13 @@ async function schedRowDelete(dayId,i){
 // Lines of a day's schedule that mention a place: any word of its name (also with ל/ב/ה/ו/מ before it).
 /* ---------- Drag with a finger: hold the ⠿ and move it up or down (or onto another day); the hours rearrange ---------- */
 function dragSort({root,item,grip,zone,list,onDrop}){
-  root.querySelectorAll(grip).forEach(g=>g.addEventListener("pointerdown",e=>{
-    const el=g.closest(item); if(!el||e.button>0) return; e.preventDefault(); try{ g.setPointerCapture(e.pointerId); }catch(_){}
-    const r=el.getBoundingClientRect(), dy=e.clientY-r.top, home=el.closest(zone);
+  // Lifts `el` and follows the finger; returns {move(y), end()}.
+  const begin=(el,y0)=>{
+    const r=el.getBoundingClientRect(), dy=y0-r.top, home=el.closest(zone);
     const ph=document.createElement(el.tagName==="LI"?"li":"div"); ph.className="dragph"; ph.style.height=r.height+"px"; el.after(ph);
     el.classList.add("dragging"); document.body.classList.add("dragmode");
     Object.assign(el.style,{position:"fixed",left:r.left+"px",top:r.top+"px",width:r.width+"px",zIndex:60,pointerEvents:"none",margin:0});
-    let y=e.clientY, openT=null, openSec=null;
+    let y=y0, openT=null, openSec=null;
     const place=()=>{ el.style.top=(y-dy)+"px";
       const under=document.elementFromPoint(r.left+r.width/2,y); const z=under?.closest(zone); if(!z) return;
       if(!list&&z!==home) return;                                           // schedule lines stay in their day
@@ -1499,12 +1500,31 @@ function dragSort({root,item,grip,zone,list,onDrop}){
       if(!its.length){ if(box&&ph.parentNode!==box) box.append(ph); return; }
       const first=its[0].getBoundingClientRect(), last=its[its.length-1].getBoundingClientRect();
       if(y<first.top) its[0].before(ph); else if(y>last.bottom) its[its.length-1].after(ph); };
-    const tick=setInterval(()=>{ const m=70; if(y<m) window.scrollBy(0,-14); else if(y>innerHeight-m) window.scrollBy(0,14); else return; place(); },30);
-    const move=ev=>{ y=ev.clientY; place(); };
-    const up=()=>{ clearInterval(tick); clearTimeout(openT); g.removeEventListener("pointermove",move); g.removeEventListener("pointerup",up); g.removeEventListener("pointercancel",up);
-      el.classList.remove("dragging"); document.body.classList.remove("dragmode"); el.removeAttribute("style"); ph.replaceWith(el); onDrop(el); };
-    g.addEventListener("pointermove",move); g.addEventListener("pointerup",up); g.addEventListener("pointercancel",up);
-  }));
+    const tick=setInterval(()=>{ const m=80; if(y<m) window.scrollBy(0,-16); else if(y>innerHeight-m) window.scrollBy(0,16); else return; place(); },30);
+    return { move(ny){ y=ny; place(); }, end(){ clearInterval(tick); clearTimeout(openT);
+      el.classList.remove("dragging"); document.body.classList.remove("dragmode"); el.removeAttribute("style"); ph.replaceWith(el); onDrop(el); } };
+  };
+  // 1) The ⠿ handle: drag at once.
+  root.querySelectorAll(grip).forEach(g=>g.addEventListener("pointerdown",e=>{
+    const el=g.closest(item); if(!el||e.button>0) return; e.preventDefault(); try{ g.setPointerCapture(e.pointerId); }catch(_){}
+    const d=begin(el,e.clientY); navigator.vibrate?.(15);
+    const mv=ev=>d.move(ev.clientY), up=()=>{ g.removeEventListener("pointermove",mv); g.removeEventListener("pointerup",up); g.removeEventListener("pointercancel",up); d.end(); };
+    g.addEventListener("pointermove",mv); g.addEventListener("pointerup",up); g.addEventListener("pointercancel",up); }));
+  // 2) Anywhere on it: press and hold half a second (a short buzz), then drag. A normal swipe still scrolls.
+  root.querySelectorAll(item).forEach(el=>{
+    let timer=null, d=null, sx=0, sy=0;
+    el.addEventListener("touchstart",e=>{ if(e.touches.length!==1||e.target.closest(grip)||e.target.closest("input,textarea,select")) return;
+      const t=e.touches[0]; sx=t.clientX; sy=t.clientY; clearTimeout(timer);
+      timer=setTimeout(()=>{ timer=null; d=begin(el,sy); navigator.vibrate?.(30); },450); },{passive:true});
+    el.addEventListener("touchmove",e=>{ const t=e.touches[0];
+      if(d){ if(e.cancelable) e.preventDefault(); d.move(t.clientY); return; }
+      if(timer&&(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10)){ clearTimeout(timer); timer=null; } },{passive:false});
+    const fin=()=>{ clearTimeout(timer); timer=null; if(!d) return; const x=d; d=null; x.end();
+      // the finger lifted over a button: don't press it
+      const eat=ev=>{ ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener("click",eat,true); setTimeout(()=>window.removeEventListener("click",eat,true),400); };
+    el.addEventListener("touchend",fin); el.addEventListener("touchcancel",fin);
+    el.addEventListener("contextmenu",e=>e.preventDefault());
+  });
 }
 // A place dropped at a new spot. Same day: the day's hours stay where they were and the places take them in the new
 // order. Another day: it gets an hour between its new neighbours. The schedule lines and reminders follow.
@@ -2410,6 +2430,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [58,"גרירה קלה יותר: לוחצים לחיצה ארוכה (חצי שנייה) על מקום או על שורה בסדר היום – הטלפון רוטט – וגוררים למעלה או למטה. השעות מסתדרות לבד."],
   [57,"מחיקה ישר מהרשימה: כפתור \"מחק\" על כל מקום בתוכנית ו-× ליד כל שורה בסדר היום, בלי להיכנס לעריכה. מחיקת מקום מוחקת גם את השורות שלו בסדר היום, ויש \"בטל\" למקרה של טעות."],
   [56,"גרירה עם האצבע: מחזיקים את ⠿ ליד מקום או שורה בסדר היום ומזיזים למעלה/למטה – השעות מסתדרות לבד (וגם סדר היום והתזכורות). אפשר לגרור מקום ליום אחר. כותרת היום בסדר הנכון: מאיפה יוצאים ← לאן נוסעים (קרקוב ← ורשה)."],
   [55,"שינוי שעה של מקום או שורה בסדר היום מזיז גם את כל מה שאחריו באותו יום (אפשר לבטל בסימון). מקומות בלי שעה יורדים לסוף היום. כותרת היום מתעדכנת לבד כשמקום יוצא מהיום, ו\"מסלול מטקסט\" כותב כותרת ותקציר חדשים (למשל קרקוב ← ורשה)."],

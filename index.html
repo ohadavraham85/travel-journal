@@ -1259,7 +1259,7 @@ function renderPlan(p,t){
   // Which days are open: during the trip today's day, otherwise all of them; remembered while the trip is open.
   if(S.popenFor!==t.id){ S.popenFor=t.id; S.popen=new Set(dates.includes(todayStr())?[todayStr()]:dates); S.pknown=new Set(dates); }
   for(const d of dates) if(!S.pknown.has(d)){ S.pknown.add(d); S.popen.add(d); }   // a day that just got its first place opens
-  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span><button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
+  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span>${S.canWrite?`<button class="lnk" data-paste>${ico("plus")}מסלול מטקסט</button>`:""}<button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
   for(const d of dates){
     const list=plans.filter(x=>(x.date||"")===d), info=days.find(x=>x.date===d), c=dayColor(t,d);
     const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key), isToday=d===todayStr(), dopen=S.popen.has(d);
@@ -1284,6 +1284,7 @@ function renderPlan(p,t){
   if(!S.scrolledToday){ S.scrolledToday=true; const el=document.getElementById("day-"+todayStr()); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),350); }
   p.querySelectorAll("[data-srow]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.srow.split(":"), day=S.items.find(x=>x.id===id); if(day) schedRowSheet(day,+i); });
   p.querySelectorAll("[data-sadd]").forEach(b=>b.onclick=()=>schedAddSheet(b.dataset.sadd));
+  p.querySelectorAll("[data-paste]").forEach(b=>b.onclick=()=>pasteRouteSheet(todayStr()));
   p.querySelectorAll("[data-dedit]").forEach(b=>b.onclick=()=>{ const d=S.items.find(i=>i.id===b.dataset.dedit); if(d) dayEditSheet(d); });
   p.querySelectorAll("[data-pmove]").forEach(b=>b.onclick=()=>moveSheet(S.items.find(i=>i.id===b.dataset.pmove)));
   p.querySelectorAll("[data-sbell]").forEach(b=>b.onclick=async()=>{ const [id,i]=b.dataset.sbell.split(":"), day=S.items.find(x=>x.id===id); if(!day) return;
@@ -1441,6 +1442,65 @@ function titleWithout(title,name){
   const words=normTxt(name).split(" ").filter(w=>w.length>=3); if(!title||!words.length) return title||"";
   const parts=title.split(/\s*(?:←|→|,|·)\s*/); const keep=parts.filter(p=>!words.some(w=>normTxt(p).split(" ").some(x=>x.replace(/^[והבלמש]{1,2}(?=.{3})/,"")===w||x.includes(w))));
   return keep.length===parts.length?title:keep.join(title.includes("←")?" ← ":title.includes("→")?" → ":", ");
+}
+/* ---------- An itinerary pasted as text (e.g. from a chatbot) becomes a day: places on the map + an hour-by-hour schedule ----------
+   Understands lines like "* Name (Street 4)" followed by "* הגעה …: כ-9 דקות הליכה | זמן ביקור: 45–60 דקות". */
+function parseRouteText(txt){
+  const lines=String(txt||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), out=[];
+  const num=x=>parseFloat(String(x).replace(",","."));
+  const mins=(str,unitRe)=>{ const m=str.match(new RegExp(`(\\d+(?:[.,]\\d+)?)(?:\\s*[–-]\\s*(\\d+(?:[.,]\\d+)?))?\\s*(${unitRe})`)); if(!m) return null;
+    const a=num(m[1]), b=m[2]?num(m[2]):a, v=(a+b)/2; return /שע/.test(m[3])?v*60:v; };
+  for(const raw of lines){
+    const l=raw.replace(/^(?:[*•\-–]|\d+[.)])\s*/,""), bullet=l!==raw;
+    if(/^הגעה|זמן ביקור/.test(l)&&out.length){ const cur=out[out.length-1], [go,stay]=l.split("|").length>1?[l.split("|")[0],l.split("|").slice(1).join("|")]:[l,l];
+      const tr=mins(go,"דקות|דק׳|דק'"); if(tr!=null) cur.travel=Math.round(tr);
+      const vm=stay.match(/זמן ביקור:?\s*([^|]*)/); if(vm){ const v=mins(vm[1],"שעות|שעה|דקות"); if(v!=null) cur.stay=Math.round(v/5)*5; cur.stayTxt=vm[1].replace(/\(.*$/,"").replace(/[.\s]+$/,"").trim(); }
+      if(/הפסקת צהריים|ארוחת צהריים/.test(l)) cur.lunch=true;
+      if(/ברכב|נסיעה/.test(go)) cur.car=true; continue; }
+    if(!bullet||/^מקבץ|^שלב|^בוקר|^ערב/.test(l)) continue;
+    const parens=[...l.matchAll(/\(([^)]*)\)/g)].map(m=>m[1]), name=l.replace(/\s*\([^)]*\)/g,"").replace(/[:：]\s*$/,"").trim(); if(!name) continue;
+    const addr=parens.filter(x=>/[A-Za-zĄ-ż]/.test(x)&&/\d/.test(x))[0]||"", latin=parens.filter(x=>/[A-Za-z]/.test(x)&&!/\d/.test(x))[0]||"";
+    out.push({name,addr,latin,travel:0,stay:30});
+  }
+  return out;
+}
+const PTYPE_GUESS=n=>/פארק|גן |טיילת|נהר/.test(n)?"nature":/מסעד|קפה|ארוח/.test(n)?"food":/שוק|קניון/.test(n)?"shop":/מלון|לינה/.test(n)?"stay":"visit";
+function pasteRouteSheet(date){
+  const t=currentTrip(), days=tripDays(t), d0=days.includes(date)?date:(days.includes(todayStr())?todayStr():days[0]);
+  const dayOf=d=>S.items.find(i=>i.kind==="day"&&i.date===d), lastGo=d=>{ const sch=dayOf(d)?.schedule||[], l=sch[sch.length-1]; return l&&/^נסיעה|^טיסה/.test(l.x)?l.x:""; };
+  openSheet(`<h2>מסלול מטקסט</h2><p class="muted" style="margin:0">מדביקים כאן מסלול (למשל מצ׳אט): כל מקום בשורה משלו, ואחריו שורת "הגעה… | זמן ביקור…". האפליקציה מחשבת שעות, מוצאת כל מקום על המפה ובונה את סדר היום.</p>
+    <label class="f"><span>הטקסט</span><textarea id="rtx" style="min-height:140px" placeholder="הדבק כאן…"></textarea></label>
+    <div class="grid2"><label class="f"><span>יום</span><select id="rday">${days.map(d=>`<option value="${d}" ${d===d0?"selected":""}>${esc(dayLabel(t,d))}</option>`).join("")}</select></label><label class="f"><span>יוצאים בשעה</span><input type="time" id="rstart" value="09:00"></label></div>
+    <label class="f"><span>בסוף היום</span><input type="text" id="rend" value="${esc(lastGo(d0))}" placeholder="למשל: נסיעה לוורשה"></label>
+    <label class="switch"><input type="checkbox" id="rrep" checked> להחליף את סדר היום הקיים של אותו יום</label>
+    <div id="rprev"></div>
+    <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="rgo" disabled>הכנס לתוכנית</button><button class="btn ghost" id="rcancel">ביטול</button></div></div>`, root=>{
+    const tx=root.querySelector("#rtx"), prev=root.querySelector("#rprev"), go_=root.querySelector("#rgo"), dsel=root.querySelector("#rday"), endI=root.querySelector("#rend");
+    dsel.onchange=()=>{ if(!endI.dataset.touched) endI.value=lastGo(dsel.value); }; endI.oninput=()=>{ endI.dataset.touched=1; };
+    let plan=[];
+    const build=()=>{ const st=root.querySelector("#rstart").value||"09:00"; let m=(+st.slice(0,2))*60+(+st.slice(3,5)); const rows=[], fmt=x=>`${String(Math.floor(x/60)%24).padStart(2,"0")}:${String(Math.round(x%60)).padStart(2,"0")}`;
+      for(const p of parseRouteText(tx.value)){ m+=p.travel||0; m=Math.round(m/5)*5; rows.push({...p,t:fmt(m)}); m+=p.stay||30; if(p.lunch){ rows.push({lunchRow:true,name:"הפסקת צהריים",t:fmt(m)}); m+=45; } }
+      if(endI.value.trim()) rows.push({endRow:true,name:endI.value.trim(),t:fmt(Math.round(m/5)*5)});
+      return rows; };
+    const show=()=>{ plan=build(); const n=plan.filter(p=>!p.lunchRow&&!p.endRow).length; go_.disabled=!n;
+      prev.innerHTML=n?`<div class="f"><span>${n} מקומות – כך ייראה היום</span><div class="dyrows">${plan.map(p=>`<div class="dyrow" style="grid-template-columns:46px 1fr"><b>${p.t}</b><span>${esc(p.name)}${p.stay&&!p.lunchRow&&!p.endRow?` <small class="muted">· ${p.stay} דק׳${p.addr?` · ${esc(p.addr)}`:""}</small>`:""}</span></div>`).join("")}</div></div>`:(tx.value.trim()?`<span class="muted">לא זיהיתי מקומות. כל מקום צריך להיות בשורה שמתחילה ב-* או במספר.</span>`:""); };
+    let tm=null; tx.oninput=()=>{ clearTimeout(tm); tm=setTimeout(show,400); }; root.querySelector("#rstart").onchange=show; endI.onchange=show;
+    root.querySelector("#rcancel").onclick=closeSheet;
+    go_.onclick=async()=>{ plan=build(); const date=dsel.value, rep=root.querySelector("#rrep").checked; go_.disabled=true;
+      // Where to look for the places: what's already in the trip around that day, else where you are.
+      const withLL=plansOf(S.items).filter(p=>p.lat!=null), near0=withLL.find(p=>p.date===date)||withLL[0]||S.me||null; const near=near0?{lat:near0.lat,lng:near0.lng}:null;
+      const now=Date.now(), items=[], places=plan.filter(p=>!p.lunchRow&&!p.endRow); let i=0, found=0;
+      for(const p of places){ i++; go_.textContent=`מאתר במפה ${i}/${places.length}…`;
+        const dup=plansOf(S.items).find(x=>normTxt(x.title)===normTxt(p.name));   // already in the plan: just give it this day and hour
+        if(dup){ const c={...dup,date,time:p.t,updatedAt:now}; delete c._n; delete c.tripId; items.push(c); found+=dup.lat!=null?1:0; continue; }
+        let hit=null; for(const q of [p.addr,p.latin,p.name].filter(Boolean)){ try{ const l=await searchPlacesOnline(q,near); hit=l.find(x=>!near||hav([near.lng,near.lat],[x.lng,x.lat])<60)||null; }catch(e){} await new Promise(r=>setTimeout(r,1100)); if(hit) break; }
+        if(hit) found++;
+        items.push({id:uid(),kind:"plan",type:PTYPE_GUESS(p.name),title:p.name,date,time:p.t,place:hit?(nearestPlace(hit.lat,hit.lng,40)?.[0]||hit.city||""):"",text:[p.addr,p.stayTxt?`זמן ביקור: ${p.stayTxt}`:""].filter(Boolean).join(" · "),...(hit?{lat:hit.lat,lng:hit.lng}:{}),createdAt:now+i,updatedAt:now}); }
+      const day=dayOf(date), sch=plan.map(p=>({t:p.t,x:p.name})), c=day?{...day}:null; if(c){ delete c._n; delete c.tripId; }
+      items.push(c?{...c,schedule:rep?sch:sortSched([...(c.schedule||[]),...sch]),mute:rep?[]:(c.mute||[]),updatedAt:now}:{id:uid(),kind:"day",date,schedule:sch,createdAt:now,updatedAt:now});
+      await saveRaw(items); closeSheet(); S.open.add("d"+date); S.popen?.add(date); renderTripBody();
+      toast(`נוספו ${places.length} מקומות לסדר היום ✓${found<places.length?` (${places.length-found} בלי מיקום על המפה)`:""}`,4000); };
+  });
 }
 // Edit a whole day at once: its title, its summary, and which schedule lines stay.
 function dayEditSheet(day,{checked=new Set(),title=null,note=""}={}){
@@ -2163,6 +2223,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [53,"\"מסלול מטקסט\" בלשונית התכנון: מדביקים מסלול (למשל מצ׳אט) והאפליקציה בונה ממנו את סדר היום עם שעות, מוסיפה כל מקום לתוכנית ומוצאת אותו על המפה, ובסוף היום הנסיעה הלאה."],
   [52,"מחיקת מקום מהתוכנית: נפתח חלון עם השורות של אותו יום בסדר היום – הקשורות למקום מסומנות למחיקה, וגם שמו יורד מכותרת היום. כפתור \"עריכת היום ומחיקת שורות\" מתחת לסדר היום, כדי לנקות כמה שורות בבת אחת."],
   [51,"תכנון גמיש: מחיקה או הזזה של מקום מעדכנת גם את סדר היום, המפה והתזכורות. לחיצה על שורה בסדר היום: לשנות שעה, להעביר יום או למחוק. כפתור \"הזז\" לכל מקום (מוקדם/מאוחר, דחה למחר, יום אחר). במפה: \"הצעות באזור הזה\" – מקומות לראות, לאכול, קפה, טבע וקניות סביב המקום שבמרכז המפה, ישר לתוכנית."],
   [50,"סדר היום: ליד כל שעה יש פעמון. תזכורת מגיעה 15 דקות לפני, ואפשר לבטל שעה מסוימת בלחיצה על הפעמון. שעות שעברו מופיעות חלשות יותר."],

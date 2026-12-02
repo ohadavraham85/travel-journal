@@ -192,6 +192,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .dhead h3{font-weight:700;font-size:1.15rem}
 .dhead p{margin:2px 0 0;font-size:.95rem;color:var(--muted);max-width:62ch}
 .dbody{padding:6px 14px 14px;display:grid;gap:10px}
+.dhead{cursor:pointer;position:relative;padding-inline-end:44px}.dhead .chv{position:absolute;inset-inline-end:14px;top:16px;color:var(--dim)}.dhead .chv svg{width:20px;height:20px;transform:rotate(180deg);transition:transform .2s}
+.day.shut .chv svg{transform:none}.day.shut .dbody{display:none}.dmini{display:none;font-size:.88rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.day.shut .dmini{display:block}
+.day.shut .dhead p{display:none}
 .schedbtn{justify-self:start;border:0;background:var(--bg2);border-radius:999px;padding:7px 14px;font-weight:600;color:var(--ink);display:flex;gap:6px;align-items:center}
 .schedbtn svg{width:16px;height:16px;transition:transform .2s}
 .schedbtn[aria-expanded="true"] svg{transform:rotate(180deg)}
@@ -287,6 +290,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .check input:checked::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
 .check label{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:500}
 .check.done label{text-decoration:line-through;color:var(--dim)}
+.check .bell{border:0;background:none;color:var(--dim);padding:2px 4px;display:grid}.check .bell svg{width:20px;height:20px}.check .bell.on{color:var(--accent)}
+.remtag{display:flex;align-items:center;gap:4px;font-size:.8rem;color:var(--accent);font-weight:600}.remtag svg{width:13px;height:13px}
 .check .x{border:0;background:none;color:var(--dim);font-size:1.3rem;padding:0 4px}
 .addrow{display:flex;gap:8px;margin-top:10px}
 .addrow input{flex:1;min-width:0}
@@ -443,6 +448,7 @@ function parseCoords(s){
 const DAYC = ["#C2620F","#4F7A3A","#8C6D3F","#2E7D6B","#B5473A","#9A7B12","#35633B"];
 const dayColor = (t, date) => { if(!date||!t?.start) return "#8F8B74"; const n=dayDiff(t.start,date); return DAYC[((n%7)+7)%7]; };
 const ICONS = {
+  bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   waze:'<path d="M12 3.5c4.7 0 8.5 3.2 8.5 7.4 0 2.6-1.5 4.6-3.6 5.8.1.4.1.8.1 1.2a2 2 0 11-3.8-.9c-.4.1-.8.1-1.2.1-.6 0-1.2 0-1.8-.1a2 2 0 11-3.8.6c0-.3.1-.6.2-.8C5 15.7 3.5 13.9 3.5 11.5c0-4.6 3.8-8 8.5-8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9.5" cy="10" r="1" fill="currentColor"/><circle cx="14.5" cy="10" r="1" fill="currentColor"/><path d="M9.5 13c1.4 1.2 3.6 1.2 5 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   layers:'<path d="M12 3l9 5-9 5-9-5 9-5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>',
   back:'<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -1153,7 +1159,7 @@ function showPop(p){
   const n = p.date&&t.start ? dayDiff(t.start,p.date)+1 : null;
   box.innerHTML=`<div class="mpop ${img?"":"noimg"}" style="--c:${c}">${img?`<img src="${esc(img)}" alt="">`:""}<div class="b"><h4>${esc(p.title||p.place||"")}</h4><div class="tags"><span class="tag t">${p.kind==="stop"?"ביומן":esc(PLAN_TYPES[p.type]||"")}</span>${n>0?`<span class="tag">יום ${n}</span>`:""}</div><div class="acts">${navLinks(p.lat,p.lng)}<button class="lnk" id="popgo">לפרטים</button></div></div><button class="x" aria-label="סגור">×</button></div>`;
   box.querySelector(".x").onclick=e=>{ e.stopPropagation(); box.innerHTML=""; };
-  box.querySelector("#popgo").onclick=()=>{ S.tab = p.kind==="stop"?"journal":"plan"; renderTripBody(); setTimeout(()=>{ const el=document.getElementById("it-"+p.id); if(el) el.scrollIntoView({behavior:"smooth",block:"center"}); },60); };
+  box.querySelector("#popgo").onclick=()=>{ S.tab = p.kind==="stop"?"journal":"plan"; const it0=S.items.find(i=>i.id===p.id); if(it0) (p.kind==="stop"?S.jopen:S.popen)?.add(it0.date||""); renderTripBody(); setTimeout(()=>{ const el=document.getElementById("it-"+p.id); if(el) el.scrollIntoView({behavior:"smooth",block:"center"}); },60); };
 }
 function renderTripBody(){
   const t=currentTrip(); if(!t||!$("#panel")) return;
@@ -1241,12 +1247,16 @@ function renderPlan(p,t){
   const plans=plansOf(S.items), days=S.items.filter(i=>i.kind==="day");
   if(!plans.length && !days.length){ p.innerHTML=`<div class="empty"><h3>מה בתוכנית?</h3>טיסות, לינות, אתרים ומסעדות, לפי ימים. כל מקום עם מיקום מופיע על המפה בצבע של היום שלו.</div>`; return; }
   const dates=[...new Set([...plans.map(x=>x.date||""),...days.map(d=>d.date)])].sort((a,b)=>(a||"9").localeCompare(b||"9"));
-  let html="";
+  // Which days are open: during the trip today's day, otherwise all of them; remembered while the trip is open.
+  if(S.popenFor!==t.id){ S.popenFor=t.id; S.popen=new Set(dates.includes(todayStr())?[todayStr()]:dates); S.pknown=new Set(dates); }
+  for(const d of dates) if(!S.pknown.has(d)){ S.pknown.add(d); S.popen.add(d); }   // a day that just got its first place opens
+  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span><button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
   for(const d of dates){
     const list=plans.filter(x=>(x.date||"")===d), info=days.find(x=>x.date===d), c=dayColor(t,d);
-    const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key), isToday=d===todayStr();
+    const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key), isToday=d===todayStr(), dopen=S.popen.has(d);
     const done=list.filter(x=>x.done).length, prog=list.length?`<span class="dprog${done===list.length?" all":""}">${done}/${list.length} ✓</span>`:"";
-    html+=`<section class="day${isToday?" today":""}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead">${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${info?.title?`<h3>${esc(info.title)}</h3>`:""}${info?.summary?`<p>${esc(info.summary)}</p>`:""}</div><div class="dbody">`;
+    const mini=list.length?`<div class="dmini">${list.slice(0,4).map(x=>`${x.done?"✓ ":""}${esc(x.title)}`).join(" · ")}${list.length>4?` ועוד ${list.length-4}`:""}</div>`:"";
+    html+=`<section class="day${isToday?" today":""}${dopen?"":" shut"}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead" data-pday="${esc(d)}" role="button" tabindex="0" aria-expanded="${dopen}"><span class="chv">${ico("chev")}</span>${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${info?.title?`<h3>${esc(info.title)}</h3>`:""}${info?.summary?`<p>${esc(info.summary)}</p>`:""}${mini}</div><div class="dbody">`;
     if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched">${info.schedule.map(s=>`<li><span class="h">${esc(s.t)}</span><span>${esc(s.x)}</span></li>`).join("")}</ol>`:""}`; }
     list.forEach((x,i)=>{ const tc=TYPE_C[x.type]||TYPE_C.other; const ph=assetSrc(x.photo); const big=i===0&&ph;
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
@@ -1256,6 +1266,10 @@ function renderPlan(p,t){
     html+=`</div></section>`;
   }
   p.innerHTML=html; bindCommon(p);
+  const setOpen=(sec,on)=>{ sec.classList.toggle("shut",!on); sec.querySelector(".dhead").setAttribute("aria-expanded",on); const d=sec.querySelector(".dhead").dataset.pday; on?S.popen.add(d):S.popen.delete(d); };
+  p.querySelectorAll("[data-pday]").forEach(h=>{ const tog=()=>setOpen(h.closest(".day"),h.closest(".day").classList.contains("shut"));
+    h.onclick=e=>{ if(e.target.closest("button,a")) return; tog(); }; h.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); tog(); } }; });
+  p.querySelectorAll("[data-pall]").forEach(b=>b.onclick=()=>p.querySelectorAll(".day").forEach(sec=>setOpen(sec,b.dataset.pall==="open")));
   // During the trip, open on today's day.
   if(!S.scrolledToday){ S.scrolledToday=true; const el=document.getElementById("day-"+todayStr()); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),350); }
   p.querySelectorAll("[data-sched]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sched; S.open.has(k)?S.open.delete(k):S.open.add(k); renderTripBody(); });
@@ -1342,17 +1356,39 @@ function renderCheck(p){
   for(const [g,c] of [...base,...extra]){
     const list=items.filter(i=>(i.group||"ציוד לארוז")===g), done=list.filter(i=>i.done).length, pct=list.length?done/list.length:0, C=2*Math.PI*24;
     html+=`<section class="cgrp" style="--c:${c}"><div class="cgh"><svg class="ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" stroke="#ffffff14"/><circle cx="28" cy="28" r="24" stroke="${c}" stroke-dasharray="${(C*pct).toFixed(1)} ${C.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 28 28)"/><text x="28" y="28">${done}/${list.length}</text></svg><h3>${esc(g)}</h3></div>
-      ${list.map(i=>`<div class="check ${i.done?"done":""}"><input type="checkbox" id="ck-${esc(i.id)}" data-ck="${esc(i.id)}" ${i.done?"checked":""} ${S.canWrite?"":"disabled"}><label for="ck-${esc(i.id)}">${esc(i.text)}</label>${S.canWrite?`<button class="x" data-del="${esc(i.id)}" aria-label="מחק">×</button>`:""}</div>`).join("")}
+      ${list.map(i=>`<div class="check ${i.done?"done":""}"><input type="checkbox" id="ck-${esc(i.id)}" data-ck="${esc(i.id)}" ${i.done?"checked":""} ${S.canWrite?"":"disabled"}><label for="ck-${esc(i.id)}">${esc(i.text)}${i.remAt&&!i.done?`<small class="remtag">${ico("bell")}${esc(remText(i.remAt))}</small>`:""}</label>${S.canWrite&&NATIVE&&!i.done?`<button class="bell${i.remAt?" on":""}" data-rem="${esc(i.id)}" aria-label="תזכורת">${ico("bell")}</button>`:""}${S.canWrite?`<button class="x" data-del="${esc(i.id)}" aria-label="מחק">×</button>`:""}</div>`).join("")}
       ${S.canWrite?`<form class="addrow" data-group="${esc(g)}"><input type="text" placeholder="הוסף פריט…" aria-label="פריט חדש"><button class="btn small">הוסף</button></form>`:""}</section>`;
   }
   if(S.canWrite) html+=`<form class="addrow" id="newgrp" style="margin-top:20px"><input type="text" placeholder="קבוצה חדשה, למשל: לקנות שם" aria-label="קבוצה חדשה"><button class="btn ghost small">${ico("plus")}קבוצה</button></form>`;
   p.innerHTML=html;
   p.querySelectorAll("[data-ck]").forEach(c=>c.onchange=()=>save(c.dataset.ck,{done:c.checked},true));
   p.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>removeItem(b.dataset.del));
+  p.querySelectorAll("[data-rem]").forEach(b=>b.onclick=()=>remSheet(S.items.find(i=>i.id===b.dataset.rem)));
   p.querySelectorAll("form.addrow[data-group]").forEach(f=>f.onsubmit=e=>{ e.preventDefault(); const inp=f.querySelector("input"); const v=inp.value.trim(); if(!v) return; inp.value=""; save(null,{kind:"check",text:v,group:f.dataset.group,done:false}); });
   const ng=p.querySelector("#newgrp"); if(ng) ng.onsubmit=e=>{ e.preventDefault(); const g=ng.querySelector("input").value.trim(); if(!g) return;
     // A group exists once it has an item; ask for the first one right away.
     const first=prompt(`הפריט הראשון בקבוצה "${g}":`); if(first&&first.trim()) save(null,{kind:"check",text:first.trim(),group:g,done:false}); };
+}
+
+function remText(v){ const d=new Date(v); if(isNaN(d)) return ""; const k=dayDiff(todayStr(),ymd(d));
+  return (k===0?"היום":k===1?"מחר":fmtDay.format(d))+" "+hhmm(d); }
+// When a list item should ring: quick choices, or any date and hour.
+function remSheet(it){
+  if(!it) return; const t=currentTrip(), now=new Date(), loc=d=>`${ymd(d)}T${hhmm(d)}`;
+  const mk=(days,h,m=0)=>{ const d=new Date(now); d.setDate(d.getDate()+days); d.setHours(h,m,0,0); return d; };
+  const opts=[["בעוד שעה",new Date(now.getTime()+36e5)],...(now.getHours()<19?[["הערב 20:00",mk(0,20)]]:[]),["מחר 09:00",mk(1,9)]];
+  if(t?.start&&dayDiff(todayStr(),t.start)>=1){ const e=new Date(parseD(t.start).getTime()-12*36e5); e.setHours(20,0,0,0); opts.push(["ערב לפני הטיול",e]); }
+  const cur=it.remAt||loc(mk(0,Math.min(now.getHours()+2,22)));
+  openSheet(`<h2>תזכורת</h2><p style="margin:0;font-weight:600">${esc(it.text)}</p>
+    <div class="pois">${opts.map((o,i)=>`<button type="button" class="poi" data-o="${i}"><b>${esc(o[0])}</b><small>${esc(remText(o[1]))}</small></button>`).join("")}</div>
+    <label class="f"><span>או תאריך ושעה</span><input type="datetime-local" id="rat" value="${esc(cur)}"></label>
+    <div class="sheet-actions"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="rsave">${ico("bell")}שמור תזכורת</button>${it.remAt?`<button class="btn ghost" id="roff">בלי תזכורת</button>`:""}</div></div>`, root=>{
+    const done=async v=>{ closeSheet(); if(v){ try{ await nat("Notify","ensure"); }catch(e){} }
+      await save(it.id,{remAt:v||null},true); toast(v?`אזכיר לך ${remText(v)} ✓`:"התזכורת בוטלה"); };
+    root.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>done(loc(opts[+b.dataset.o][1])));
+    root.querySelector("#rsave").onclick=()=>{ const v=root.querySelector("#rat").value; if(!v||new Date(v).getTime()<Date.now()){ toast("בחר זמן עתידי"); return; } done(v); };
+    const off=root.querySelector("#roff"); if(off) off.onclick=()=>done(null);
+  });
 }
 
 /* ---------- Writes: everything goes to IndexedDB first ---------- */
@@ -1759,11 +1795,27 @@ function restoreSheet(){
    for the coming week, and rescheduled whenever the trip changes. */
 const REM_CH="reminders";
 function remId(key){ let h=0; for(const c of key) h=(h*31+c.charCodeAt(0))|0; return Math.abs(h)%2000000000+1000; }
-function upcomingEvents(items,{from=Date.now(),days=7}={}){
+// The lists ("רשימות"): an item with its own time rings then; the others come together in one reminder — the evening
+// before the trip and that morning for "לפני היציאה" / "ציוד לארוז", and every trip morning for any other list.
+const LIST_PRE=["לפני היציאה","ציוד לארוז"];
+function listEvents(trip,items,from,until){
+  const out=[], open=items.filter(i=>i.kind==="check"&&!i.done&&i.text);
+  for(const c of open){ const w=c.remAt?new Date(c.remAt).getTime():NaN; if(w) out.push({key:"c:"+c.id,when:w,lead:0,full:true,title:`🔔 תזכורת: ${c.text}`,body:c.group||"",item:c}); }
+  if(!trip?.start) return out;
+  const at=(d,h)=>{ const x=parseD(d); x.setHours(h,0,0,0); return x.getTime(); }, rest=open.filter(c=>!c.remAt);
+  const sum=(list,when,key,head)=>{ if(list.length&&when>from&&when<until) out.push({key,when,lead:0,full:true,title:`${head}: ${list.length===1?"דבר אחד פתוח":list.length+" דברים פתוחים"}`,body:list.map(c=>c.text).slice(0,8).join(" · "),item:{kind:"check"}}); };
+  const pre=rest.filter(c=>LIST_PRE.includes(c.group||"ציוד לארוז")), other=rest.filter(c=>!LIST_PRE.includes(c.group||"ציוד לארוז"));
+  const eve=ymd(new Date(parseD(trip.start).getTime()-12*36e5));
+  sum(pre,at(eve,20),"cl:eve","מחר יוצאים, ברשימות"); sum(pre,at(trip.start,7),"cl:morn","יוצאים היום, ברשימות");
+  for(let d=trip.start; dayDiff(d,trip.end||trip.start)>=0; d=ymd(new Date(parseD(d).getTime()+864e5+3*36e5))) sum(other,at(d,9),"cl:"+d,"ברשימות");
+  return out;
+}
+function upcomingEvents(items,{from=Date.now(),days=7,trip=null}={}){
   const out=[], until=from+days*864e5, at=(d,t)=>{ if(!d||!/^\d\d?:\d\d/.test(t||"")) return null; const x=parseD(d); const [h,m]=t.split(":").map(Number); x.setHours(h,m,0,0); return x.getTime(); };
   for(const p of plansOf(items)){ const w=at(p.date,p.time); if(w) out.push({key:"p:"+p.id,when:w,lead:30,title:p.title||"מהתוכנית",body:[p.place,PLAN_TYPES[p.type]].filter(Boolean).join(" · "),item:p}); }
   for(const d of items.filter(i=>i.kind==="day")) (d.schedule||[]).forEach((s,i)=>{ const w=at(d.date,s.t); if(w) out.push({key:`s:${d.id}:${i}`,when:w,lead:15,title:s.x||"סדר היום",body:d.title||"",item:d}); });
   for(const d of items.filter(i=>i.kind==="doc")){ const w=at(d.date,d.time); if(w) out.push({key:"d:"+d.id,when:w,lead:d.cat==="flight"?180:60,title:d.title||"מסמך",body:d.ref?`מספר הזמנה ${d.ref}`:"",item:d,flight:d.cat==="flight"}); }
+  if(trip) out.push(...listEvents(trip,items,from,until));
   return out.filter(e=>e.when>from-15*60e3&&e.when<until).sort((a,b)=>a.when-b.when);
 }
 async function scheduleReminders(){
@@ -1775,12 +1827,12 @@ async function scheduleReminders(){
     const d=todayStr(), trips=[...S.trips.values()].filter(t=>t.start&&dayDiff(d,t.start)<=7&&dayDiff(t.end||t.start,d)<=0);
     const list=[], now=Date.now();
     for(const t of trips){ const items=(await Store.items(t.id)).filter(i=>!i.deleted);
-      for(const e of upcomingEvents(items)){ const fire=e.when-e.lead*60e3; if(fire<=now+30e3) continue;
+      for(const e of upcomingEvents(items,{trip:t})){ const fire=e.when-e.lead*60e3; if(fire<=now+30e3) continue;
         const lead=e.lead>=60?`${e.lead/60} שעות`:`${e.lead} דקות`;
-        list.push({id:remId(t.id+e.key),title:e.flight?`✈ טיסה בעוד ${lead}: ${e.title}`:`בעוד ${lead}: ${e.title}`,body:[hhmm(new Date(e.when)),e.body].filter(Boolean).join(" · "),
+        list.push({id:remId(t.id+e.key),title:e.full?e.title:e.flight?`✈ טיסה בעוד ${lead}: ${e.title}`:`בעוד ${lead}: ${e.title}`,body:e.full?e.body:[hhmm(new Date(e.when)),e.body].filter(Boolean).join(" · "),
           schedule:{at:new Date(fire).toISOString(),allowWhileIdle:true},smallIcon:"ic_tracking",channelId:REM_CH,extra:{tripId:t.id}}); } }
     if(list.length){
-      await nat("LocalNotifications","createChannel",{id:REM_CH,name:"תזכורות מהתוכנית",description:"לפני מקום, פריט בסדר היום או טיסה",importance:4,visibility:1}).catch(()=>{});
+      await nat("LocalNotifications","createChannel",{id:REM_CH,name:"תזכורות מהתוכנית",description:"לפני מקום, פריט בסדר היום, טיסה, ודברים מהרשימות",importance:4,visibility:1}).catch(()=>{});
       await nat("LocalNotifications","schedule",{notifications:list.slice(0,60)});
     }
     await Store.putMeta("reminderIds",list.slice(0,60).map(x=>x.id));
@@ -1916,6 +1968,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [49,"רשימות: לכל פריט יש פעמון לתזכורת בשעה שבוחרים, ופריטים בלי שעה מקבלים תזכורת אוטומטית (ערב לפני הטיול ובבוקר היציאה, ובכל בוקר של הטיול). תכנון: אפשר לכווץ ולפתוח כל יום, או הכל בבת אחת."],
   [48,"כפתור \"איפה אני?\": רשימה של המקומות האמיתיים סביבך (מסעדות, אתרים, חנויות, כיכרות) ואתה בוחר. גם \"עצרת ב…\" מציע רשימה לבחירה במקום רק שם העיר. תמונות: חיפוש יום-יום שלא מפספס תמונות חדשות, כפתור \"חפש תמונות עכשיו\" ושורה שמראה כמה תמונות נמצאו ונכנסו."],
   [47,"המעקב מתחיל לבד בכל פתיחה של האפליקציה, גם אם עצרת אותו קודם (עצירה ידנית מחזיקה עד הפתיחה הבאה). גם יום לפני הטיול ויום אחריו."],
   [46,"זיהוי מקום כשאתה בתוך מקום גדול (קניון, פארק, מוזיאון, כיכר), וקניונים וחנויות כלבו נוספו לרשימת המקומות."],

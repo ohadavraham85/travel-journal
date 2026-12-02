@@ -207,7 +207,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .srow{border:0;background:none;font:inherit;color:inherit;text-align:start;padding:0;cursor:pointer}
 .sched li.past{opacity:.5}.sbell{border:0;background:none;color:var(--dim);padding:0 4px;display:grid;align-self:start}.sbell svg{width:19px;height:19px}.sbell.on{color:var(--accent)}
 .schednote{display:flex;gap:6px;align-items:center;margin:4px 0 0;font-size:.82rem;color:var(--muted)}.schednote svg{width:14px;height:14px;flex:none}
-.sched li{display:grid;grid-template-columns:56px 1fr auto auto;gap:10px;padding-block:6px;position:relative}
+.sdel{border:0;background:none;color:var(--dim);font-size:1.3rem;line-height:1;padding:2px 6px;align-self:start}
+.lnk.del{color:#B5473A;border-color:#e8b4a6}
+.sched li{display:grid;grid-template-columns:56px 1fr auto auto auto;gap:10px;padding-block:6px;position:relative}
 .sched li::before{content:"";position:absolute;inset-inline-start:-23px;top:12px;width:10px;height:10px;border-radius:50%;background:#fff;border:3px solid var(--c)}
 .sched .h{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .place{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px;background:var(--bg2);border-radius:14px;padding:10px;align-items:start}
@@ -344,6 +346,7 @@ textarea{min-height:90px;resize:vertical}
 .switch{display:flex;align-items:center;gap:12px;background:var(--bg2);border-radius:14px;padding:12px 14px}
 .switch input{width:22px;height:22px;accent-color:var(--accent);flex:none}
 .sheet-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;position:sticky;bottom:calc(-18px - var(--sa-bottom));background:#fff;padding-block:12px;border-top:1px solid var(--line)}
+.toast.acts{display:flex;align-items:center;gap:10px;pointer-events:auto}.toast.acts span{flex:1;min-width:0}.toast.acts button{border:0;background:none;color:#FFB27A;font:inherit;font-weight:700;padding:4px 2px;white-space:nowrap}
 .toast{position:fixed;bottom:calc(92px + var(--sa-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;z-index:80;font-weight:500;max-width:calc(100% - 32px);box-shadow:var(--shadow-lg)}
 .lightbox{position:fixed;inset:0;background:#000f;z-index:90;display:grid;place-items:center}
 .lightbox img{max-width:100vw;max-height:86vh;object-fit:contain}
@@ -1276,12 +1279,12 @@ function renderPlan(p,t){
     const mini=list.length?`<div class="dmini">${list.slice(0,4).map(x=>`${x.done?"✓ ":""}${esc(x.title)}`).join(" · ")}${list.length>4?` ועוד ${list.length-4}`:""}</div>`:"";
     html+=`<section class="day${isToday?" today":""}${dopen?"":" shut"}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead" data-pday="${esc(d)}" role="button" tabindex="0" aria-expanded="${dopen}"><span class="chv">${ico("chev")}</span>${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${stTitle?`<h3>${esc(stTitle)}</h3>`:""}${stSum?`<p>${esc(stSum)}</p>`:""}${mini}</div><div class="dbody">`;
     if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched" data-dayid="${esc(info.id)}">${info.schedule.map((s,i)=>{ const timed=/^\d\d?:\d\d/.test(s.t||""), past=d<todayStr()||(isToday&&timed&&s.t.padStart(5,"0")<hhmm(new Date())), muted=(info.mute||[]).some(m=>m===i||m===schedKey(s));
-        return `<li class="${past?"past":""}" data-i="${i}"><span class="h">${esc(s.t)}</span>${S.canWrite?`<button class="srow" data-srow="${esc(info.id)}:${i}">${esc(s.x)}</button>`:`<span>${esc(s.x)}</span>`}${NATIVE&&S.canWrite&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}${S.canWrite?`<span class="grip sgrip" aria-label="גרור כדי להזיז">${GRIP}</span>`:""}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}${S.canWrite?`<p class="schednote">לחיצה על שורה: לשנות שעה, להזיז ליום אחר או למחוק.</p><div class="acts" style="margin:0"><button class="lnk" data-sadd="${esc(d)}">${ico("plus")}הוסף לסדר היום</button><button class="lnk" data-dedit="${esc(info.id)}">עריכת היום ומחיקת שורות</button></div>`:""}`:""}`; }
+        return `<li class="${past?"past":""}" data-i="${i}"><span class="h">${esc(s.t)}</span>${S.canWrite?`<button class="srow" data-srow="${esc(info.id)}:${i}">${esc(s.x)}</button>`:`<span>${esc(s.x)}</span>`}${NATIVE&&S.canWrite&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}${S.canWrite?`<button class="sdel" data-sdel="${esc(info.id)}:${i}" aria-label="מחק שורה">×</button><span class="grip sgrip" aria-label="גרור כדי להזיז">${GRIP}</span>`:""}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}${S.canWrite?`<p class="schednote">לחיצה על שורה: לשנות שעה, להזיז ליום אחר או למחוק.</p><div class="acts" style="margin:0"><button class="lnk" data-sadd="${esc(d)}">${ico("plus")}הוסף לסדר היום</button><button class="lnk" data-dedit="${esc(info.id)}">עריכת היום ומחיקת שורות</button></div>`:""}`:""}`; }
     list.forEach((x,i)=>{ const tc=TYPE_C[x.type]||TYPE_C.other; const ph=assetSrc(x.photo); const big=i===0&&ph;
       html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${S.canWrite?`<span class="grip" data-grip aria-label="גרור כדי להזיז">${GRIP}</span>`:""}${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
        <h4>${esc(x.title)}</h4>${x.text?`<p class="clamp">${esc(x.text)}</p>${x.text.length>140?`<button class="more" data-more>עוד</button>`:""}`:""}
-       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-pmove="${esc(x.id)}">${ico("up")}הזז</button><button class="lnk" data-edit="${esc(x.id)}">עריכה</button>`:""}</div></div></article>`; });
+       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-pmove="${esc(x.id)}">${ico("up")}הזז</button><button class="lnk" data-edit="${esc(x.id)}">עריכה</button><button class="lnk del" data-pdel="${esc(x.id)}" aria-label="מחק">מחק</button>`:""}</div></div></article>`; });
     html+=`</div></section>`;
   }
   p.innerHTML=html; bindCommon(p);
@@ -1293,6 +1296,8 @@ function renderPlan(p,t){
   if(!S.scrolledToday){ S.scrolledToday=true; const el=document.getElementById("day-"+todayStr()); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),350); }
   p.querySelectorAll("[data-srow]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.srow.split(":"), day=S.items.find(x=>x.id===id); if(day) schedRowSheet(day,+i); });
   p.querySelectorAll("[data-sadd]").forEach(b=>b.onclick=()=>schedAddSheet(b.dataset.sadd));
+  p.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>removeItem(b.dataset.pdel));
+  p.querySelectorAll("[data-sdel]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.sdel.split(":"); schedRowDelete(id,+i); });
   if(S.canWrite){
     dragSort({root:p,item:"article.place",grip:".place>.grip",zone:".day",list:".dbody",onDrop:el=>{ const sec=el.closest(".day"); planDropped(el.id.slice(3),sec.id.slice(4),[...sec.querySelectorAll("article.place")].map(a=>a.id.slice(3))); }});
     dragSort({root:p,item:".sched li",grip:".sgrip",zone:".sched",list:null,onDrop:el=>{ const ol=el.closest(".sched"); schedDropped(ol.dataset.dayid,[...ol.querySelectorAll("li")].map(li=>+li.dataset.i)); }});
@@ -1434,13 +1439,45 @@ async function save(id, data, merge=false){
   }catch(e){ writeError(e); return null; }
 }
 async function removeItem(id){
-  const t=currentTrip(), prev=S.items.find(i=>i.id===id); if(!t||!prev) return;
+  const t=currentTrip(), prev=S.items.find(i=>i.id===id); if(!t||!prev) return; const now=Date.now();
+  const strip=o=>{ const c={...o}; delete c._n; delete c.tripId; return c; };
   // Tombstone, not a hard delete, so a device that syncs later can't bring the item back.
-  try{ await Store.putItems(t.id,[{id,kind:prev.kind,createdAt:prev.createdAt,updatedAt:Date.now(),deleted:true}]); await touchTrip(t); await loadItems(); }catch(e){ writeError(e); return; }
-  // A deleted place: its lines in the day's schedule (and its name in the day's title) go too — shown ticked, to confirm.
-  if(prev.kind==="plan"){ const day=S.items.find(i=>i.kind==="day"&&i.date===prev.date);
-    if(day){ const rel=relRows(day,prev.title), nt=titleWithout(day.title,prev.title);
-      if(rel.size||nt!==(day.title||"")) setTimeout(()=>dayEditSheet(day,{checked:rel,title:nt,note:`מחקת את "${prev.title}". אלה השורות שקשורות אליו בסדר היום – הן מסומנות למחיקה. אפשר לסמן עוד או להוריד סימון.`}),350); } }
+  const out=[{id,kind:prev.kind,createdAt:prev.createdAt,updatedAt:now,deleted:true}];
+  // A deleted place takes its own lines in the day's schedule with it.
+  const day=prev.kind==="plan"?S.items.find(i=>i.kind==="day"&&i.date===prev.date):null; let gone=new Set(), more=new Set();
+  if(day){ gone=strongRows(day,prev.title); more=new Set([...relRows(day,prev.title)].filter(i=>!gone.has(i)));
+    if(gone.size) out.push({...strip(day),schedule:day.schedule.filter((_,i)=>!gone.has(i)),mute:(day.mute||[]).filter(m=>typeof m==="string"),updatedAt:now}); }
+  try{ await Store.putItems(t.id,out); await touchTrip(t); await loadItems(); }catch(e){ writeError(e); return; }
+  const undo=()=>saveRaw([{...strip(prev),updatedAt:Date.now()},...(gone.size?[{...strip(day),updatedAt:Date.now()}]:[])]).then(()=>toast("הוחזר ✓",1500));
+  const acts=[["בטל",undo]];
+  if(more.size){ acts.push(["עוד שורות?",()=>{ const d=S.items.find(i=>i.id===day.id); if(d) dayEditSheet(d,{checked:relRows(d,prev.title),note:`שורות שאולי קשורות ל"${prev.title}" מסומנות. הורד סימון ממה שצריך להישאר.`}); }]); }
+  toastActs(`נמחק: ${prev.title||prev.text||""}${gone.size?` (וגם ${gone.size===1?"שורה":gone.size+" שורות"} מסדר היום)`:""}`,acts,6000);
+}
+// Lines that are surely the place's own: most of its name's words are in them (or its other name, e.g. Oświęcim).
+function strongRows(day,title){
+  const out=new Set(); const base=normTxt(title).split(" ").filter(w=>w.length>=3); if(!base.length) return out;
+  const groups=base.map(w=>ALIAS.find(g=>g.some(a=>w.startsWith(a)||a.startsWith(w)&&w.length>=4))||[w]);
+  (day.schedule||[]).forEach((row,i)=>{ const x=normTxt(row.x), xw=x.split(" ").map(w=>w.replace(/^[והבלמש]{1,2}(?=.{3})/,""));
+    const hit=groups.filter(g=>g.some(a=>x.includes(a)||xw.some(w=>w.startsWith(a)))).length;
+    const trip=/^(נסיעה|יציאה|הליכה|טיסה|חזרה|הגעה)\s/.test(x)&&groups[0].some(a=>xw.slice(1,3).some(w=>w.startsWith(a)));   // the way there
+    if(trip||hit/groups.length>=.6||(groups.length>=3&&hit>=2&&groups.some(g=>g.length>1&&g.some(a=>x.includes(a))))) out.add(i); });
+  return out;
+}
+// A message with buttons (undo, …) at the bottom of the screen.
+function toastActs(msg,acts,ms=6000){
+  document.querySelectorAll(".toast.acts").forEach(x=>x.remove());
+  const t=document.createElement("div"); t.className="toast acts"; t.innerHTML=`<span>${esc(msg)}</span>`+acts.map((a,i)=>`<button data-a="${i}">${esc(a[0])}</button>`).join("");
+  t.querySelectorAll("button").forEach(b=>b.onclick=()=>{ t.remove(); acts[+b.dataset.a][1](); });
+  document.body.append(t); setTimeout(()=>t.remove(),ms);
+}
+// Delete one schedule line right from the list (and its place, when it is that place's line).
+async function schedRowDelete(dayId,i){
+  const day=S.items.find(x=>x.id===dayId); if(!day) return; const row=day.schedule[i]; if(!row) return; const now=Date.now();
+  const strip=o=>{ const c={...o}; delete c._n; delete c.tripId; return c; };
+  const plan=plansOf(S.items).find(p=>p.date===day.date&&schedIndex(day,p)===i);
+  const out=[{...strip(day),schedule:day.schedule.filter((_,j)=>j!==i),updatedAt:now}]; if(plan) out.push({id:plan.id,kind:"plan",createdAt:plan.createdAt,updatedAt:now,deleted:true});
+  await saveRaw(out);
+  toastActs(`נמחק: ${row.x}${plan?" (וגם מהתוכנית)":""}`,[["בטל",()=>saveRaw([{...strip(day),updatedAt:Date.now()},...(plan?[{...strip(plan),updatedAt:Date.now()}]:[])]).then(()=>toast("הוחזר ✓",1500))]],6000);
 }
 // Lines of a day's schedule that mention a place: any word of its name (also with ל/ב/ה/ו/מ before it).
 /* ---------- Drag with a finger: hold the ⠿ and move it up or down (or onto another day); the hours rearrange ---------- */
@@ -1705,9 +1742,7 @@ function schedRowSheet(day,i){
     root.querySelector("#rcancel").onclick=closeSheet;
     const strip=d=>{ const c={...d}; delete c._n; delete c.tripId; return c; };
     confirmBtn(root.querySelector("#rdel"),"לחץ שוב למחיקה",async()=>{ closeSheet();
-      if(plan) await removeItem(plan.id);                           // removes its line too
-      else await saveRaw([{...strip(day),schedule:day.schedule.filter((_,j)=>j!==i),updatedAt:Date.now()}]);
-      toast("נמחק ✓"); });
+      await schedRowDelete(day.id,i); });
     root.querySelector("#rsave").onclick=async()=>{ const nt=root.querySelector("#rt").value, nd=root.querySelector("#rd").value, nx=root.querySelector("#rx").value.trim(); if(!nx){ toast("כתוב מה"); return; }
       closeSheet(); const nrow={t:nt||row.t,x:nx}, now=Date.now(), out=[];
       if(nd===day.date){ const sch=[...day.schedule]; sch[i]=nrow; out.push({...strip(day),schedule:sortSched(sch),updatedAt:now}); }
@@ -2375,6 +2410,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [57,"מחיקה ישר מהרשימה: כפתור \"מחק\" על כל מקום בתוכנית ו-× ליד כל שורה בסדר היום, בלי להיכנס לעריכה. מחיקת מקום מוחקת גם את השורות שלו בסדר היום, ויש \"בטל\" למקרה של טעות."],
   [56,"גרירה עם האצבע: מחזיקים את ⠿ ליד מקום או שורה בסדר היום ומזיזים למעלה/למטה – השעות מסתדרות לבד (וגם סדר היום והתזכורות). אפשר לגרור מקום ליום אחר. כותרת היום בסדר הנכון: מאיפה יוצאים ← לאן נוסעים (קרקוב ← ורשה)."],
   [55,"שינוי שעה של מקום או שורה בסדר היום מזיז גם את כל מה שאחריו באותו יום (אפשר לבטל בסימון). מקומות בלי שעה יורדים לסוף היום. כותרת היום מתעדכנת לבד כשמקום יוצא מהיום, ו\"מסלול מטקסט\" כותב כותרת ותקציר חדשים (למשל קרקוב ← ורשה)."],
   [54,"מסלול מטקסט: חיפוש המקומות במפה תוקן (חיפש ליד המקום הלא נכון) ויש שירות גיבוי. כפתור \"מצא מיקום ל-… מקומות\" בתכנון למקומות שנשארו בלי מיקום, ו\"נווט בגוגל מפות\" לפי הכתובת גם לפני שנמצא מיקום."],

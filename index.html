@@ -212,6 +212,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .srow{border:0;background:none;font:inherit;color:inherit;text-align:start;padding:0;cursor:pointer}
 .sched li.past{opacity:.5}.sbell{border:0;background:none;color:var(--dim);padding:0 4px;display:grid;align-self:start}.sbell svg{width:19px;height:19px}.sbell.on{color:var(--accent)}
 .schednote{display:flex;gap:6px;align-items:center;margin:4px 0 0;font-size:.82rem;color:var(--muted)}.schednote svg{width:14px;height:14px;flex:none}
+.bkthemes{display:flex;gap:8px}.bkthemes label{flex:1}.bkthemes input{position:absolute;opacity:0}.bkthemes span{display:flex;align-items:center;gap:8px;justify-content:center;padding:10px;border-radius:12px;border:2px solid var(--line);background:var(--p);color:var(--i);font-weight:600}.bkthemes i{width:14px;height:14px;border-radius:50%;background:var(--a)}.bkthemes input:checked+span{border-color:var(--a);box-shadow:0 0 0 2px var(--a)}
+.bkday{margin-top:12px}.bkday b{font-size:.9rem;color:var(--muted)}.bkph{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:6px}
+.bkph button{aspect-ratio:1;border:0;border-radius:8px;background:var(--card2) center/cover;position:relative;opacity:.45;filter:grayscale(.5);padding:0}
+.bkph button.on{opacity:1;filter:none;outline:3px solid var(--accent,#B8531A);outline-offset:-3px}.bkph button.on::after{content:"✓";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:var(--accent,#B8531A);color:#fff;font-size:13px;display:grid;place-items:center}
+.bkph button.cov::before{content:"★";position:absolute;bottom:4px;right:4px;width:24px;height:24px;border-radius:50%;background:#000a;color:#FFD23F;display:grid;place-items:center;font-size:14px}
 .sdel{border:0;background:none;color:var(--dim);font-size:1.5rem;line-height:1;padding:8px 10px;margin:-6px -4px;align-self:start;min-width:40px;min-height:40px}
 .lnk.del{color:#B5473A;border-color:#e8b4a6}
 .sched li{display:grid;grid-template-columns:56px 1fr auto auto auto;gap:10px;padding-block:6px;position:relative}
@@ -2001,86 +2006,192 @@ async function exportTrip(t){
 const libP={};
 function loadLib(url,global){ return libP[url] ||= new Promise((res,rej)=>{ if(window[global]) return res(window[global]); const s=document.createElement("script"); s.src=url; s.onload=()=>res(window[global]); s.onerror=()=>{ delete libP[url]; rej(new Error("lib")); }; document.head.append(s); }); }
 const H2C_URL="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", JSPDF_URL="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js";
-function routeMapImage(items,w,h){
+/* ---------- The trip book: a designed album, not a printout ----------
+   Choose the photos (the app picks the best per day to start), a style and a title. Pages: a full-bleed cover, the
+   trip in numbers with the route, then for each day an opening page with its big photo and a magazine layout of
+   the moments, and a closing mosaic. Photos are drawn as backgrounds (html2canvas doesn't crop <img> nicely). */
+const BOOK_THEMES={
+  classic:{name:"קלאסי",paper:"#FBF7EE",ink:"#2A241C",muted:"#7A715F",acc:"#B8531A",soft:"#EFE6D4",sea:"#CFDDE2",land:"#EFE8D8",border:"#D9CDB4"},
+  modern:{name:"מודרני",paper:"#FFFFFF",ink:"#15171A",muted:"#6B7076",acc:"#2F6FA8",soft:"#EEF2F6",sea:"#D7E5F0",land:"#F4F5F2",border:"#D5DCE3"},
+  night:{name:"לילה",paper:"#17191E",ink:"#F3EEE4",muted:"#A9A396",acc:"#E9A35B",soft:"#23262E",sea:"#1F2C38",land:"#2A2D33",border:"#3A3E47"}};
+function bookGroups(items){
+  const by=new Map();
+  for(const s of stopsOf(items)) for(const a of (s.photos||[])){ if(!a?.id) continue; const k=s.date||""; if(!by.has(k)) by.set(k,[]); by.get(k).push({key:a.id,a,stop:s,t:a.t||0}); }
+  return [...by].sort((x,y)=>(x[0]||"9").localeCompare(y[0]||"9")).map(([date,list])=>({date,list:list.sort((x,y)=>(x.t||0)-(y.t||0))}));
+}
+// The best photos of a day to start with: one from each moment you wrote about, then one from every other stop,
+// then spread over the day — never two taken within half a minute of each other (the same shot twice).
+function bookAutoPick(groups,perDay=6){
+  const sel=new Set();
+  for(const g of groups){ const chosen=[], close=c=>chosen.some(x=>c.t&&x.t&&Math.abs(c.t-x.t)<30e3), add=c=>{ if(chosen.length<perDay&&!chosen.includes(c)&&!close(c)) chosen.push(c); };
+    const stops=[...new Set(g.list.map(c=>c.stop))];
+    stops.filter(s=>(s.text||"").trim()).forEach(s=>add(g.list.find(c=>c.stop===s)));
+    stops.forEach(s=>add(g.list.find(c=>c.stop===s)));
+    const step=g.list.length/(perDay+1); for(let k=1;k<=perDay&&chosen.length<perDay;k++) add(g.list[Math.floor(k*step)]||g.list[0]);
+    chosen.forEach(c=>sel.add(c.key)); }
+  return sel;
+}
+async function bookSheet(t){
+  const items=(await Store.items(t.id)).filter(i=>!i.deleted); await ensureUrls(items.flatMap(refsOf));
+  const groups=bookGroups(items), all=groups.flatMap(g=>g.list), saved=await Store.getMeta("book:"+t.id).catch(()=>null)||{};
+  let sel=saved.sel?new Set(saved.sel.filter(k=>all.some(c=>c.key===k))):bookAutoPick(groups), cover=saved.cover||t.cover?.id||[...sel][0]||"", theme=saved.theme||"classic", coverMode=false;
+  const n=t.start?d=>dayDiff(t.start,d)+1:()=>0;
+  openSheet(`<h2>ספר מסע</h2><p class="muted" style="margin:0">ספר מעוצב עם התמונות שתבחר: שער, המסלול, פתיחה מיוחדת לכל יום, ופסיפס בסוף.</p>
+    <div class="f"><span>סגנון</span><div class="bkthemes">${Object.entries(BOOK_THEMES).map(([k,v])=>`<label style="--p:${v.paper};--a:${v.acc};--i:${v.ink}"><input type="radio" name="bkth" value="${k}" ${k===theme?"checked":""}><span><i></i>${v.name}</span></label>`).join("")}</div></div>
+    <label class="f"><span>כותרת</span><input type="text" id="bkt" value="${esc(saved.title||t.name||"")}"></label>
+    <label class="f"><span>שורה מתחת</span><input type="text" id="bks" value="${esc(saved.sub??(t.desc||rangeText(t)))}"></label>
+    <div class="f"><span>תמונות לספר · <b id="bkn"></b></span>
+      <div class="acts" style="margin:0 0 8px"><button type="button" class="lnk" id="bkauto">בחירה אוטומטית</button><button type="button" class="lnk" id="bkall">הכול</button><button type="button" class="lnk" id="bknone">נקה</button><button type="button" class="lnk" id="bkcov">★ בחר תמונת שער</button></div>
+      <small id="bkhint">לחיצה על תמונה מוסיפה או מורידה אותה מהספר.</small>
+      <div id="bkgrid">${groups.length?groups.map(g=>`<div class="bkday"><b>${g.date?(n(g.date)>0?`יום ${n(g.date)} · `:"")+esc(fmtShort.format(parseD(g.date))):"רגעים"}</b><div class="bkph">${g.list.map(c=>`<button type="button" data-k="${esc(c.key)}" style="background-image:url('${esc(assetSrc(c.a))}')"></button>`).join("")}</div></div>`).join(""):`<p class="muted">אין עדיין תמונות ביומן. הספר ייצא עם הטקסטים והמסלול.</p>`}</div></div>
+    <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="bkgo">${ico("up")}צור את הספר</button><button class="btn ghost" id="bkx">סגור</button></div></div>`, root=>{
+    const paint=()=>{ root.querySelectorAll("[data-k]").forEach(b=>{ b.classList.toggle("on",sel.has(b.dataset.k)); b.classList.toggle("cov",b.dataset.k===cover); });
+      root.querySelector("#bkn").textContent=`${sel.size} נבחרו${all.length?` מתוך ${all.length}`:""}`;
+      root.querySelector("#bkhint").textContent=coverMode?"לחץ על התמונה שתהיה על השער.":"לחיצה על תמונה מוסיפה או מורידה אותה מהספר. ★ = תמונת השער.";
+      root.querySelector("#bkcov").classList.toggle("go",coverMode); };
+    const store=()=>Store.putMeta("book:"+t.id,{sel:[...sel],cover,theme:root.querySelector("input[name=bkth]:checked")?.value||"classic",title:root.querySelector("#bkt").value,sub:root.querySelector("#bks").value}).catch(()=>{});
+    root.querySelector("#bkgrid").onclick=e=>{ const b=e.target.closest("[data-k]"); if(!b) return; const k=b.dataset.k;
+      if(coverMode){ cover=k; sel.add(k); coverMode=false; } else if(sel.has(k)) sel.delete(k); else sel.add(k); paint(); store(); };
+    root.querySelector("#bkauto").onclick=()=>{ sel=bookAutoPick(groups); paint(); store(); };
+    root.querySelector("#bkall").onclick=()=>{ sel=new Set(all.map(c=>c.key)); paint(); store(); };
+    root.querySelector("#bknone").onclick=()=>{ sel=new Set(); paint(); store(); };
+    root.querySelector("#bkcov").onclick=()=>{ coverMode=!coverMode; paint(); };
+    root.querySelectorAll("input[name=bkth],#bkt,#bks").forEach(x=>x.onchange=store);
+    root.querySelector("#bkx").onclick=closeSheet; paint();
+    const go_=root.querySelector("#bkgo"); go_.onclick=async()=>{ go_.disabled=true; await store();
+      try{ const pages=await makeBook(t,{sel,cover,theme:root.querySelector("input[name=bkth]:checked")?.value||"classic",title:root.querySelector("#bkt").value.trim()||t.name||"הטיול",sub:root.querySelector("#bks").value.trim()},m=>{ go_.textContent=m; });
+        toast(`ספר המסע מוכן ✓ (${pages} עמודים)`,3500); }
+      catch(e){ console.error(e); toast(e?.message==="lib"?"הכנת הספר צריכה חיבור לאינטרנט בפעם הראשונה":"הכנת הספר נכשלה. נסה עם פחות תמונות."); }
+      go_.disabled=false; go_.innerHTML=`${ico("up")}צור את הספר`; };
+  });
+}
+function routeMapImage(items,w,h,th=BOOK_THEMES.classic){
   const segs=routeSegments(tracksOf(items),stopsOf(items),plansOf(items)), stops=stopsOf(items).filter(s=>s.lat!=null), plans=plansOf(items).filter(p=>p.lat!=null);
   const pts=segs.flat().map(p=>[p[0],p[1]]).concat(stops.map(s=>[s.lng,s.lat])); if(!pts.length) plans.forEach(p=>pts.push([p.lng,p.lat]));
-  if(!pts.length) return null;
+  if(pts.length<2) return null;
   const c=document.createElement("canvas"); c.width=w*2; c.height=h*2; const x=c.getContext("2d"); x.scale(2,2);
-  const proj=d3.geoMercator().fitExtent([[28,28],[w-28,h-28]],{type:"MultiPoint",coordinates:pts}), path=d3.geoPath(proj,x);
-  x.fillStyle="#BFD4DE"; x.fillRect(0,0,w,h);
-  x.fillStyle="#E9E4D4"; x.strokeStyle="#B9B096"; x.lineWidth=.8;
+  const proj=d3.geoMercator().fitExtent([[34,34],[w-34,h-34]],{type:"MultiPoint",coordinates:pts}), path=d3.geoPath(proj,x);
+  x.fillStyle=th.sea; x.fillRect(0,0,w,h);
+  x.fillStyle=th.land; x.strokeStyle=th.border; x.lineWidth=1;
   for(const f of COUNTRIES){ x.beginPath(); path(f); x.fill(); x.stroke(); }
   x.lineJoin=x.lineCap="round";
-  for(const [col,wd] of [["#fff",7],["#E07020",3.5]]){ x.strokeStyle=col; x.lineWidth=wd; for(const seg of segs){ x.beginPath(); seg.forEach((p,i)=>{ const q=proj([p[0],p[1]]); i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]); }); x.stroke(); } }
-  stops.forEach((s,i)=>{ const q=proj([s.lng,s.lat]); x.beginPath(); x.arc(q[0],q[1],6,0,7); x.fillStyle="#B8531A"; x.fill(); x.lineWidth=2; x.strokeStyle="#fff"; x.stroke(); });
+  if(!segs.length&&plans.length>1) segs.push(plans.map(p=>[p.lng,p.lat]));
+  for(const [col,wd] of [[th.paper,8],[th.acc,4]]){ x.strokeStyle=col; x.lineWidth=wd; for(const seg of segs){ x.beginPath(); seg.forEach((p,i)=>{ const q=proj([p[0],p[1]]); i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]); }); x.stroke(); } }
+  stops.forEach(s=>{ const q=proj([s.lng,s.lat]); x.beginPath(); x.arc(q[0],q[1],5.5,0,7); x.fillStyle=th.acc; x.fill(); x.lineWidth=2.5; x.strokeStyle=th.paper; x.stroke(); });
+  // Start and end
+  const all=segs.flat(); if(all.length){ for(const [p,lab] of [[all[0],"התחלה"],[all[all.length-1],"סוף"]]){ const q=proj([p[0],p[1]]); x.beginPath(); x.arc(q[0],q[1],9,0,7); x.fillStyle=th.ink; x.fill(); x.lineWidth=3; x.strokeStyle=th.paper; x.stroke(); } }
   return c.toDataURL("image/jpeg",.9);
 }
-function bookPages(t,items){
-  const st=statsOf(t,items), stops=stopsOf(items), days=items.filter(i=>i.kind==="day");
-  const cover=assetSrc(t.cover)||assetSrc(stops.flatMap(s=>s.photos||[]).find(a=>assetSrc(a)));
+const bg=src=>`background-image:url('${esc(src)}')`;
+// A block of photos laid out like a magazine: 1 wide, 2 side by side, 3 = one big and two stacked, 4 = a grid.
+function photoBlock(list,maxH){
+  const ph=list.map(c=>assetSrc(c.a)).filter(Boolean); if(!ph.length) return "";
+  const out=[]; let rest=ph.slice();
+  while(rest.length){ const k=rest.length===5?3:rest.length>4?(rest.length%3===1?4:3):rest.length; out.push(rest.slice(0,k)); rest=rest.slice(k); }
+  return out.map(g=>{ const h=Math.min(maxH,g.length===1?470:g.length===2?330:g.length===3?420:440);
+    if(g.length===1) return `<div class="bpx one" style="height:${h}px"><div style="${bg(g[0])}"></div></div>`;
+    if(g.length===2) return `<div class="bpx two" style="height:${h}px">${g.map(x=>`<div style="${bg(x)}"></div>`).join("")}</div>`;
+    if(g.length===3) return `<div class="bpx three" style="height:${h}px"><div class="big" style="${bg(g[0])}"></div><div style="${bg(g[1])}"></div><div style="${bg(g[2])}"></div></div>`;
+    return `<div class="bpx four" style="height:${h}px">${g.map(x=>`<div style="${bg(x)}"></div>`).join("")}</div>`; }).join("");
+}
+function bookPages(t,items,o){
+  const th=BOOK_THEMES[o.theme]||BOOK_THEMES.classic, st=statsOf(t,items), stops=stopsOf(items), days=items.filter(i=>i.kind==="day");
+  const groups=bookGroups(items), chosen=c=>o.sel.has(c.key), all=groups.flatMap(g=>g.list), picked=all.filter(chosen);
+  const coverC=all.find(c=>c.key===o.cover)||picked[0], coverSrc=assetSrc(t.cover)&&!o.cover?assetSrc(t.cover):coverC?assetSrc(coverC.a):assetSrc(t.cover);
   const pages=[];
-  pages.push(`<section class="bp cover">${cover?`<img class="cimg" src="${esc(cover)}">`:""}<div class="cov"><div class="kick">יומן מסעות</div><h1>${esc(t.name||"טיול")}</h1><div class="when">${esc(rangeText(t))}</div>${t.desc?`<p>${esc(t.desc)}</p>`:""}</div></section>`);
-  const map=routeMapImage(items,700,560);
-  pages.push(`<section class="bp"><h2>המסע במספרים</h2><div class="bstats">${[[st.days||"–","ימים"],[fmtKm(st.km||st.pkm),"ק״מ"],[st.stops,"עצירות"],[st.countries.length,"מדינות"],[st.photos,"תמונות"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>${map?`<img class="bmap" src="${map}">`:""}<div class="bstamps">${st.countries.map(c=>`<span>${esc(c)}</span>`).join("")}</div></section>`);
+  pages.push(`<section class="bp cover">${coverSrc?`<div class="cimg" style="${bg(coverSrc)}"></div>`:""}<div class="cov"><div class="kick">יומן מסעות</div><h1>${esc(o.title)}</h1>${o.sub?`<div class="when">${esc(o.sub)}</div>`:""}<div class="rule"></div><div class="cc">${esc([rangeText(t),...st.countries].filter(Boolean).join("  ·  "))}</div></div></section>`);
+  const map=routeMapImage(items,674,520,th);
+  const dayList=tripDays(t).map(d=>{ const info=days.find(x=>x.date===d), lt=liveTitle(info,items); return [d,lt.stale?lt.title:info?.title||""]; }).filter(x=>x[1]).slice(0,12);
+  pages.push(`<section class="bp intro"><div class="kick">המסע במספרים</div><div class="bstats">${[[st.days||"–","ימים"],[fmtKm(st.km||st.pkm),"ק״מ"],[st.stops,"עצירות"],[st.photos,"תמונות"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>${map?`<div class="bmap" style="${bg(map)}"></div>`:""}${dayList.length?`<ol class="bdays">${dayList.map(([d,ti])=>`<li><b>${t.start?`יום ${dayDiff(t.start,d)+1}`:""}</b><span>${esc(ti)}</span></li>`).join("")}</ol>`:""}</section>`);
   const byDay=new Map(); for(const s of stops){ const k=s.date||""; if(!byDay.has(k)) byDay.set(k,[]); byDay.get(k).push(s); }
-  for(const [d,list] of byDay){
-    const n=d&&t.start?dayDiff(t.start,d)+1:null, info=days.find(x=>x.date===d), km=d?dayRouteKm(items,d):0;
-    const head=`<header class="bday"><b>${d?(n>0?`יום ${n}`:"לפני"):"רגעים"}</b><span>${d?esc(fmtDay.format(parseD(d))):""}${km>=.5?` · ${fmtKm(km)} ק״מ`:""}</span>${info?.title?`<h3>${esc(info.title)}</h3>`:""}</header>`;
-    const blocks=list.map(s=>{ const ph=(s.photos||[]).filter(a=>assetSrc(a)).slice(0,5);
-      return `<article class="bstop"><div class="bst"><h4>${esc(s.title||s.place||"עצירה")}</h4><span>${[s.time,s.place&&s.title?s.place:""].filter(Boolean).map(esc).join(" · ")}</span></div>${s.text?`<p>${esc(s.text)}</p>`:""}${ph.length?`<div class="bph n${ph.length}">${ph.map(a=>`<img src="${esc(assetSrc(a))}">`).join("")}</div>`:""}</article>`; });
-    pages.push({head,blocks});
+  for(const [d,list] of [...byDay].sort((a,b)=>(a[0]||"9").localeCompare(b[0]||"9"))){
+    const g=groups.find(x=>x.date===d), dayPicked=(g?.list||[]).filter(chosen), n=d&&t.start?dayDiff(t.start,d)+1:null, info=days.find(x=>x.date===d), km=d?dayRouteKm(items,d):0;
+    const lt=liveTitle(info,items), title=(lt.stale?lt.title:info?.title)||[...new Set(list.map(s=>s.place).filter(Boolean))].slice(0,3).join(" · ");
+    const hero=dayPicked.find(c=>(c.stop.text||"").trim())||dayPicked[0];
+    const dmap=d?routeMapImage(items.filter(i=>i.date===d),300,220,th):null;
+    pages.push(`<section class="bp opener">${hero?`<div class="hero" style="${bg(assetSrc(hero.a))}"></div>`:`<div class="hero none"></div>`}<div class="obody"><div class="onum">${n>0?String(n).padStart(2,"0"):"·"}</div><div class="otxt"><div class="kick">${d?esc(fmtDay.format(parseD(d))):"רגעים"}${km>=.5?` · ${fmtKm(km)} ק״מ`:""}</div>${title?`<h2>${esc(title)}</h2>`:""}${info?.summary&&!lt.stale?`<p>${esc(info.summary)}</p>`:""}</div>${dmap?`<div class="omap" style="${bg(dmap)}"></div>`:""}</div></section>`);
+    const blocks=[], quiet=[];
+    for(const s of list){ const ph=(g?.list||[]).filter(c=>c.stop===s&&chosen(c)&&c!==hero), txt=(s.text||"").trim();
+      if(!ph.length&&!txt){ if(s.title||s.place) quiet.push(s.title||s.place); continue; }
+      blocks.push(`<article class="bstop${ph.length?"":" quote"}"><div class="bst"><h4>${esc(s.title||s.place||"רגע")}</h4><span>${[s.time,s.place&&s.title&&s.place!==s.title?s.place:""].filter(Boolean).map(esc).join(" · ")}</span></div>${txt?`<p>${esc(txt)}</p>`:""}${photoBlock(ph,800)}</article>`); }
+    if(quiet.length) blocks.push(`<article class="bstop also"><span>עוד עצרנו ב:</span> ${quiet.map(esc).join(" · ")}</article>`);
+    if(blocks.length) pages.push({blocks});
   }
-  pages.push(`<section class="bp end"><div class="cov"><div class="kick">${esc(t.name||"")}</div><h1>עד הטיול הבא</h1><div class="when">${st.countries.map(esc).join(" · ")}</div></div></section>`);
+  const mn=[12,9,6,4,3].find(k=>picked.length>=k)||0, mosaic=picked.filter((_,i)=>mn&&i%Math.max(1,Math.floor(picked.length/mn))===0).slice(0,mn);
+  pages.push(`<section class="bp end">${mosaic.length>=3?`<div class="mos n${mosaic.length}">${mosaic.map(c=>`<div style="${bg(assetSrc(c.a))}"></div>`).join("")}</div>`:""}<div class="ecap"><div class="kick">${esc(o.title)}</div><h1>עד הטיול הבא</h1><div class="when">${esc(st.countries.join(" · "))}</div></div></section>`);
   return pages;
 }
-const BOOK_CSS=`.bookroot{position:fixed;left:-10000px;top:0;direction:rtl;font-family:var(--f-body);color:#27291F}
-.bp{width:794px;height:1123px;background:#FAF8F2;position:relative;overflow:hidden;padding:56px 60px;box-sizing:border-box}
-.bp h2{font-size:34px;margin:0 0 24px;color:#B8531A}
-.cover{padding:0;background:#27291F;color:#fff}.cover .cimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0000 40%,#000b)}
-.cov{position:absolute;inset:auto 60px 70px 60px;z-index:2}.cov .kick{font-weight:700;color:#F6A15A;font-size:20px;letter-spacing:.04em}
-.cov h1{font-size:64px;line-height:1.05;margin:8px 0 12px}.cov .when{font-size:22px;font-weight:600}.cov p{font-size:20px;line-height:1.5;opacity:.92;margin:14px 0 0}
-.end{background:#B8531A;color:#fff}.end .cov{inset:auto 60px 45% 60px}
-.bstats{display:flex;gap:0;border:1.5px solid #E2DCCB;border-radius:18px;background:#fff;margin-bottom:24px}
-.bstats div{flex:1;text-align:center;padding:16px 4px;border-inline-start:1.5px solid #E2DCCB}.bstats div:first-child{border:0}
-.bstats b{display:block;font-size:34px}.bstats span{font-size:15px;color:#66654F}
-.bmap{width:100%;border-radius:18px;display:block}
-.bstamps{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}.bstamps span{border:2px solid #e0a070;color:#B8531A;background:#F6E3D3;border-radius:999px;padding:6px 16px;font-weight:700;font-size:18px}
-.bday{border-bottom:3px solid #B8531A;padding-bottom:12px;margin-bottom:22px}.bday b{font-size:38px;color:#B8531A;margin-inline-end:12px}.bday span{font-size:18px;color:#66654F}
-.bday h3{font-size:24px;margin:8px 0 0}
-.bstop{margin-bottom:26px;break-inside:avoid}.bst{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}.bst h4{font-size:24px;margin:0}.bst span{color:#66654F;font-size:16px}
-.bstop p{font-size:18px;line-height:1.6;margin:0 0 10px;white-space:pre-wrap}
-.bph{display:grid;gap:6px;grid-template-columns:repeat(6,1fr)}.bph img{width:100%;height:100%;object-fit:cover;border-radius:10px;display:block}
-.bph.n1 img{grid-column:span 6;height:400px}.bph.n2 img{grid-column:span 3;height:300px}.bph.n3 img{grid-column:span 2;height:230px}
-.bph.n4 img{grid-column:span 3;height:220px}.bph.n5 img:nth-child(-n+2){grid-column:span 3;height:240px}.bph.n5 img:nth-child(n+3){grid-column:span 2;height:180px}
-.bfoot{position:absolute;bottom:22px;left:60px;right:60px;display:flex;justify-content:space-between;color:#8F8B74;font-size:13px}`;
-async function makeBook(t,onStep=()=>{}){
+const BOOK_FONT="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Rubik:wght@400;500;700&display=swap";
+async function bookFonts(){
+  if(!document.querySelector(`link[href="${BOOK_FONT}"]`)){ const l=document.createElement("link"); l.rel="stylesheet"; l.href=BOOK_FONT; document.head.append(l); }
+  try{ await Promise.race([Promise.all(['900 60px "Frank Ruhl Libre"','700 30px "Frank Ruhl Libre"','500 18px "Frank Ruhl Libre"'].map(f=>document.fonts.load(f,"אבג"))),new Promise(r=>setTimeout(r,5000))]); }catch(e){}
+}
+const BOOK_CSS=`.bookroot{position:fixed;left:-10000px;top:0;direction:rtl;font-family:"Rubik",var(--f-body);color:var(--b-ink)}
+.bookroot .bp{width:794px;height:1123px;background:var(--b-paper);color:var(--b-ink);position:relative;overflow:hidden;padding:64px 66px 80px;box-sizing:border-box}
+.bookroot .kick{font-size:15px;font-weight:700;letter-spacing:.18em;color:var(--b-acc)}
+.bookroot h1,.bookroot h2,.bookroot h4,.bookroot .onum,.bookroot .bstats b{font-family:"Frank Ruhl Libre",serif}
+.bookroot [style*="background-image"]{background-size:cover;background-position:center;background-color:var(--b-soft)}
+.cover{padding:0!important;background:#111!important;color:#fff!important}.cover .cimg{position:absolute;inset:0}
+.cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 45%,rgba(0,0,0,.82) 100%)}
+.cov{position:absolute;inset:auto 66px 78px 66px;z-index:2}.cov .kick{color:#fff;opacity:.85}
+.cov h1{font-size:92px;font-weight:900;line-height:1;margin:14px 0 16px;letter-spacing:-.01em}.cov .when{font-size:26px;font-weight:500;font-family:"Frank Ruhl Libre",serif;opacity:.95}
+.cov .rule{width:90px;height:4px;background:var(--b-acc);margin:26px 0 16px}.cov .cc{font-size:17px;font-weight:500;opacity:.9;letter-spacing:.04em}
+.intro .bstats{display:flex;margin:18px 0 28px;border-top:2px solid var(--b-ink);border-bottom:1px solid var(--b-border)}
+.intro .bstats div{flex:1;padding:18px 4px 16px}.intro .bstats b{display:block;font-size:54px;font-weight:900;line-height:1}.intro .bstats span{font-size:15px;color:var(--b-muted)}
+.intro .bmap{height:520px;border-radius:6px}
+.bdays{list-style:none;padding:0;margin:26px 0 0;columns:2;column-gap:34px}.bdays li{break-inside:avoid;padding:7px 0;border-bottom:1px solid var(--b-border);font-size:16px;display:flex;gap:12px}
+.bdays b{color:var(--b-acc);min-width:52px}
+.opener{padding:0!important}.opener .hero{position:absolute;inset:0 0 auto 0;height:690px}.opener .hero.none{background:var(--b-soft)}
+.obody{position:absolute;inset:690px 0 0 0;padding:34px 66px 50px;display:flex;gap:28px;align-items:flex-start}
+.onum{font-size:150px;font-weight:900;line-height:.8;color:var(--b-acc);margin-top:6px}
+.otxt{flex:1;min-width:0}.otxt h2{font-size:42px;font-weight:700;line-height:1.1;margin:10px 0 12px}.otxt p{font-size:17px;line-height:1.6;color:var(--b-muted);margin:0;max-height:128px;overflow:hidden}
+.omap{width:200px;height:200px;border-radius:50%;flex:none;border:5px solid var(--b-paper);margin-top:-110px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.bstop{margin-bottom:34px}.bst{display:flex;align-items:baseline;gap:14px;margin-bottom:10px;border-bottom:1px solid var(--b-border);padding-bottom:8px}
+.bst h4{font-size:30px;font-weight:700;margin:0;line-height:1.15}.bst span{color:var(--b-acc);font-size:15px;font-weight:600;white-space:nowrap}
+.bstop p{font-size:18px;line-height:1.7;margin:0 0 14px;white-space:pre-wrap;font-family:"Frank Ruhl Libre",serif}
+.bstop.quote p{font-size:25px;line-height:1.5;border-inline-start:5px solid var(--b-acc);padding-inline-start:20px;color:var(--b-ink)}
+.bstop.also{font-size:16px;color:var(--b-muted);border-top:1px solid var(--b-border);padding-top:14px}.bstop.also span{color:var(--b-acc);font-weight:700}
+.bpx{display:grid;gap:8px;margin-bottom:8px}.bpx>div{border-radius:4px}
+.bpx.one{grid-template-columns:1fr}.bpx.two{grid-template-columns:1fr 1fr}.bpx.four{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.bpx.three{grid-template-columns:1.6fr 1fr;grid-template-rows:1fr 1fr}.bpx.three .big{grid-row:span 2}
+.end{padding:0!important;background:var(--b-acc)!important;color:#fff!important}
+.mos{position:absolute;inset:0 0 360px 0;display:grid;gap:4px;grid-template-columns:repeat(3,1fr)}.mos.n4{grid-template-columns:repeat(2,1fr)}.mos.n3{grid-template-columns:1fr;grid-template-rows:2fr 1fr 1fr}
+.ecap{position:absolute;inset:auto 66px 90px 66px}.ecap .kick{color:#fff;opacity:.85}.ecap h1{font-size:80px;font-weight:900;margin:10px 0}.ecap .when{font-size:20px;opacity:.9}
+.bfoot{position:absolute;bottom:30px;left:66px;right:66px;display:flex;justify-content:space-between;color:var(--b-muted);font-size:12px;letter-spacing:.12em;border-top:1px solid var(--b-border);padding-top:10px}`;
+async function makeBook(t,o,onStep=()=>{}){
   onStep("מכין…");
-  const [h2c]=await Promise.all([loadLib(H2C_URL,"html2canvas"),loadLib(JSPDF_URL,"jspdf")]);
+  const [h2c]=await Promise.all([loadLib(H2C_URL,"html2canvas"),loadLib(JSPDF_URL,"jspdf"),bookFonts()]);
   const items=(await Store.items(t.id)).filter(i=>!i.deleted); await ensureUrls(items.flatMap(refsOf));
-  const root=document.createElement("div"); root.className="bookroot"; root.innerHTML=`<style>${BOOK_CSS}</style>`; document.body.append(root);
+  const th=BOOK_THEMES[o.theme]||BOOK_THEMES.classic;
+  const root=document.createElement("div"); root.className="bookroot"; root.innerHTML=`<style>${BOOK_CSS}</style>`;
+  for(const [k,v] of Object.entries({paper:th.paper,ink:th.ink,muted:th.muted,acc:th.acc,soft:th.soft,border:th.border})) root.style.setProperty("--b-"+k,v);
+  document.body.append(root);
   try{
-    // Lay the day pages out: blocks flow onto a new page when the current one is full.
-    const flat=[]; let pageNo=0;
+    // The day's moments flow onto as many pages as they need; a block that doesn't fit starts a new page.
+    const flat=[];
     const newPage=()=>{ const el=document.createElement("section"); el.className="bp"; root.append(el); return el; };
-    for(const p of bookPages(t,items)){
+    for(const p of bookPages(t,items,o)){
       if(typeof p==="string"){ const w=document.createElement("div"); w.innerHTML=p; const el=w.firstElementChild; root.append(el); flat.push(el); continue; }
-      let page=newPage(); page.innerHTML=p.head; flat.push(page);
-      for(const b of p.blocks){ page.insertAdjacentHTML("beforeend",b);
-        await Promise.all([...page.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>{ im.onload=im.onerror=r; })));
-        const last=page.lastElementChild;
-        if(last.offsetTop+last.offsetHeight>1123-70 && page.children.length>1){ page=newPage(); page.append(last); flat.push(page); } }
+      let page=newPage(); flat.push(page);
+      for(const b of p.blocks){ page.insertAdjacentHTML("beforeend",b); const last=page.lastElementChild;
+        const room=1123-90-last.offsetTop;
+        if(last.offsetHeight>room && page.children.length>1){
+          // Nearly fits: make its photos a little smaller rather than leave half a page empty.
+          const px=[...last.querySelectorAll(".bpx")], ph=px.reduce((a,x)=>a+x.offsetHeight,0), need=last.offsetHeight-room;
+          const orig=px.map(x=>x.style.height);
+          if(ph&&need<ph*.35){ const f=(ph-need-4)/ph; px.forEach(x=>{ x.style.height=Math.floor(x.offsetHeight*f)+"px"; }); }
+          if(last.offsetHeight>1123-90-last.offsetTop){ px.forEach((x,k)=>{ x.style.height=orig[k]; }); page=newPage(); page.append(last); flat.push(page); } } }
     }
-    await Promise.all([...root.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>{ im.onload=im.onerror=r; })));
     const {jsPDF}=window.jspdf, pdf=new jsPDF({unit:"pt",format:"a4",compress:true});
     for(let i=0;i<flat.length;i++){
-      onStep(`עמוד ${i+1} מתוך ${flat.length}`);
-      if(i>0&&i<flat.length-1&&!flat[i].classList.contains("cover")) flat[i].insertAdjacentHTML("beforeend",`<div class="bfoot"><span>${esc(t.name||"")}</span><span>${i+1}</span></div>`);
-      const cv=await h2c(flat[i],{scale:1.6,backgroundColor:"#FAF8F2",logging:false,useCORS:true});
-      if(i) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg",.86),"JPEG",0,0,595.28,841.89,undefined,"FAST");
+      onStep(`עמוד ${i+1} מתוך ${flat.length}…`);
+      const pl=flat[i]; if(!/cover|opener|end|intro/.test(pl.className)) pl.insertAdjacentHTML("beforeend",`<div class="bfoot"><span>${esc(o.title)}</span><span>${i+1}</span></div>`);
+      const cv=await h2c(pl,{scale:1.8,backgroundColor:th.paper,logging:false,useCORS:true});
+      if(i) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg",.88),"JPEG",0,0,595.28,841.89,undefined,"FAST");
+      cv.width=cv.height=0;
     }
-    const blob=pdf.output("blob"), name=`trip-book-${t.start||"trip"}.pdf`;
-    if(NATIVE) await shareNative(blob,name,"ספר הטיול");
+    const blob=pdf.output("blob"), name=`travel-book-${t.start||"trip"}.pdf`;
+    if(NATIVE) await shareNative(blob,name,"ספר המסע");
     else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
     return flat.length;
   } finally { root.remove(); }
@@ -2499,6 +2610,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [67,"ספר מסע מעוצב במקום ה-PDF הפשוט: בוחרים תמונות (האפליקציה בוחרת לבד את הטובות מכל יום, ואפשר לשנות), תמונת שער, סגנון (קלאסי / מודרני / לילה) וכותרת. בספר: שער בתמונה מלאה, המסע במספרים עם המסלול, פתיחה מיוחדת לכל יום עם תמונה גדולה ומפת היום, עימוד של מגזין, ופסיפס תמונות בסוף. בהגדרות הטיול ← \"ספר מסע מעוצב\"."],
   [66,"מקום ששותף מגוגל מפות מקבל מיקום על המפה גם כשהקישור לא כולל נקודה: לפי השם והכתובת שבקישור, ליד העיר שאתה נמצא בה. קישור גוגל מפות נשמר בפרטי המקום."],
   [65,"תוקן: שיתוף מגוגל מפות לא הגיע לאפליקציה בכלל (התנגשות עם כפתור השיתוף של האפליקציה עצמה). עכשיו מופיעה הודעה \"קיבלתי מקום\" וחלון \"להוסיף לתכנון?\". צריך להתקין את הגרסה החדשה."],
   [64,"שיתוף מגוגל מפות עובד גם כשהאפליקציה נפתחת מהשיתוף: מופיעה הודעה \"קיבלתי מקום\" ומיד אחריה חלון \"להוסיף לתכנון?\" עם היום והשעה. צריך להתקין את הגרסה החדשה."],
@@ -3453,7 +3565,7 @@ function tripSheet(trip){
     <div class="f"><span>תמונת שער</span><div class="thumbs" id="tcov"></div><label class="filebtn">${ico("cam")}בחר תמונה<input type="file" id="tcf" accept="image/*"></label></div>
     ${trip&&NATIVE?`<div class="f"><span>תיקיית גוגל דרייב</span><div class="isum">${t.drive?.id?`<span>מקושרת: <b>${esc(t.drive.name||"תיקייה")}</b>${t.drive.syncedAt?` · סונכרן ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t.drive.syncedAt))}`:""}</span><span class="muted">קבצים חדשים בתיקייה נכנסים לבד: מסמכים למסמכים, תמונות ליומן, ועדכונים לתוכנית.</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small" id="tdsync">סנכרן עכשיו</button><button type="button" class="btn ghost small" id="tdchg">החלף תיקייה</button><button type="button" class="btn ghost small" id="tdoff">נתק</button></span>`:`<span class="muted">מקשרים תיקייה בדרייב, והאפליקציה לוקחת ממנה את קבצי הטיול ומשלבת כל אחד במקום שלו: כרטיסים והזמנות במסמכים, תמונות ביומן, וקובץ טיול בתוכנית.</span><span><button type="button" class="btn small" id="tdlink">קשר תיקייה</button></span>`}</div></div>`:""}
     ${trip&&TILE_PFX==="tj://"?`<div class="f"><span>מפות בלי אינטרנט</span><div class="isum"><span id="tmapst" class="muted">מוריד לטלפון את המפה ותצלומי הלוויין של אזור הטיול, כדי שיוצגו גם בלי קליטה. כדאי ב-Wi-Fi (בערך ${Math.round(Math.min(tripTileList(S.itemsFor===trip.id?S.items:[]).length,3000)*3*25/1024)} MB).</span><span><button type="button" class="btn small" id="tmapdl">${ico("down")}הורד מפות לטיול</button></span></div></div>`:""}
-    ${trip?`<div class="f"><span>ייצוא ומזכרת</span><div class="acts" style="margin:0"><button type="button" class="lnk go" id="tbook">${ico("up")}ספר טיול (PDF)</button><button type="button" class="lnk" id="tgpx">${ico("up")}מסלול (GPX)</button><button type="button" class="lnk" id="texp">${ico("up")}קובץ גיבוי (zip)</button></div><small>ספר הטיול: שער, המסע במספרים עם מפת המסלול, והיומן יום אחרי יום עם התמונות – להדפסה או לשמירה. GPX נפתח בגוגל מפות, Google Earth ואפליקציות ניווט. ה-zip מחזיר את כל הטיול לאפליקציה.</small></div>`:""}
+    ${trip?`<div class="f"><span>ייצוא ומזכרת</span><div class="acts" style="margin:0"><button type="button" class="lnk go" id="tbook">${ico("up")}ספר מסע מעוצב</button><button type="button" class="lnk" id="tgpx">${ico("up")}מסלול (GPX)</button><button type="button" class="lnk" id="texp">${ico("up")}קובץ גיבוי (zip)</button></div><small>ספר המסע: בוחרים תמונות וסגנון, ומקבלים ספר מעוצב – שער, המסלול, פתיחה לכל יום ופסיפס בסוף. GPX נפתח בגוגל מפות, Google Earth ואפליקציות ניווט. ה-zip מחזיר את כל הטיול לאפליקציה.</small></div>`:""}
     <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="tsave">${trip?"שמור":"צור טיול"}</button><button class="btn ghost" id="tcancel">ביטול</button></div>${trip?`<button class="btn danger small" id="tdel">מחק טיול</button>`:""}</div>`, root=>{
     const draw=()=>{ const src=coverFile?coverFile.url:assetSrc(cover); root.querySelector("#tcov").innerHTML=src?`<div class="thumb" style="width:140px"><img src="${esc(src)}" alt=""><button type="button" id="tcrm" aria-label="הסר">×</button></div>`:""; const r=root.querySelector("#tcrm"); if(r) r.onclick=()=>{ cover=null; coverFile=null; draw(); }; };
     draw(); const cf=root.querySelector("#tcf"); cf.onchange=()=>{ const f=cf.files[0]; if(f){ coverFile={file:f,url:URL.createObjectURL(f)}; draw(); } cf.value=""; };
@@ -3465,7 +3577,7 @@ function tripSheet(trip){
     if(md){ Store.getMeta("maps:"+trip.id).then(m=>{ if(m) mst.textContent=`המפות של הטיול שמורות בטלפון (${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short"}).format(new Date(m.at))}). אפשר להוריד שוב כדי להוסיף מקומות חדשים.`; }).catch(()=>{});
       md.onclick=async()=>{ md.disabled=true; try{ const r=await downloadTripMaps(trip.id,(d,n)=>{ md.textContent=`מוריד… ${Math.round(d/n*100)}%`; }); md.textContent="הורד ✓"; toast(r.failed?`המפות נשמרו (${r.failed} חלקים לא ירדו – אפשר לנסות שוב)`:"המפות של הטיול נשמרו בטלפון ✓"); }
         catch(e){ md.disabled=false; md.innerHTML=`${ico("down")}הורד מפות לטיול`; toast("ההורדה נעצרה – בדוק את החיבור ונסה שוב"); } }; }
-    const bk=root.querySelector("#tbook"); if(bk) bk.onclick=async()=>{ bk.disabled=true; const l=bk.innerHTML; try{ const n=await makeBook(trip,m=>{ bk.textContent=m; }); toast(`ספר הטיול מוכן ✓ (${n} עמודים)`); }catch(e){ console.error(e); toast(e?.message==="lib"?"הכנת הספר צריכה חיבור לאינטרנט בפעם הראשונה":"הכנת הספר נכשלה. נסה שוב."); } bk.disabled=false; bk.innerHTML=l; };
+    const bk=root.querySelector("#tbook"); if(bk) bk.onclick=()=>bookSheet(trip);
     const gx=root.querySelector("#tgpx"); if(gx) gx.onclick=()=>exportGpx(trip).catch(e=>{ console.error(e); toast("הייצוא נכשל"); });
     const ex=root.querySelector("#texp"); if(ex) ex.onclick=async()=>{ ex.disabled=true; const l=ex.innerHTML; ex.textContent="מכין קובץ…"; try{ await exportTrip(trip); }catch(e){ toast(e?.message==="jszip"?"הייצוא צריך חיבור לאינטרנט בפעם הראשונה.":"הייצוא נכשל. נסה שוב."); } ex.disabled=false; ex.innerHTML=l; };
     const del=root.querySelector("#tdel"); if(del) confirmBtn(del,"לחץ שוב – כל תוכן הטיול יימחק",async()=>{ try{ await deleteTrip(trip); closeSheet(); go("home"); toast("הטיול נמחק"); }catch(e){ writeError(e); } });

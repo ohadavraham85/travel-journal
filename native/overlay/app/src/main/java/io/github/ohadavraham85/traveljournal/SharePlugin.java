@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * take(): the shared text waiting for the journal (then cleared).
  * resolve(): follows a short maps.app.goo.gl link to where it leads, and finds the place's coordinates.
  */
-@CapacitorPlugin(name = "Share")
+@CapacitorPlugin(name = "SharedIn")
 public class SharePlugin extends Plugin {
     static volatile String pending;
 

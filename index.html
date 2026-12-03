@@ -2499,6 +2499,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [65,"תוקן: שיתוף מגוגל מפות לא הגיע לאפליקציה בכלל (התנגשות עם כפתור השיתוף של האפליקציה עצמה). עכשיו מופיעה הודעה \"קיבלתי מקום\" וחלון \"להוסיף לתכנון?\". צריך להתקין את הגרסה החדשה."],
   [64,"שיתוף מגוגל מפות עובד גם כשהאפליקציה נפתחת מהשיתוף: מופיעה הודעה \"קיבלתי מקום\" ומיד אחריה חלון \"להוסיף לתכנון?\" עם היום והשעה. צריך להתקין את הגרסה החדשה."],
   [63,"מחיקה ב-× בסדר היום: אם אותה שורה הופיעה פעמיים (למשל אחרי הדבקה כפולה), שתיהן נמחקות – קודם נשארה העתקה ונראה כאילו לא נמחק כלום. ה-× גדול יותר וקל ללחוץ עליו."],
   [62,"שיתוף מגוגל מפות: בגוגל מפות לוחצים \"שיתוף\" ובוחרים \"יומן מסעות\" – המקום נוסף למפת התכנון, ביום ובשעה שהכי מתאימים לפי המקומות שכבר בתוכנית (בין שני המקומות שהוא בדרך ביניהם). אפשר לשנות לפני ששומרים. צריך להתקין את הגרסה החדשה."],
@@ -2636,7 +2637,7 @@ function slotFor(t,pt){
 }
 let sharing=false;
 async function checkShare(){
-  if(!NATIVE||sharing||document.hidden) return; let r; try{ r=await nat("Share","take"); }catch(e){ return; } if(!r?.text) return;
+  if(!NATIVE||sharing||document.hidden) return; let r; try{ r=await nat("SharedIn","take"); }catch(e){ return; } if(!r?.text) return;
   sharing=true; toast("קיבלתי מקום מגוגל מפות…",2500);
   try{ await sharedPlace(r.text); }catch(e){ console.error(e); toast("לא הצלחתי להוסיף את המקום: "+(e?.message||e),6000); }finally{ sharing=false; }
 }
@@ -2646,7 +2647,7 @@ async function sharedPlace(text){
   if(!t){ toast("כדי להוסיף מקום, צור קודם טיול",4000); return; }
   if(S.view.name!=="trip"||S.view.id!==t.id){ go("trip",t.id); for(let i=0;i<40&&!(S.itemsLoaded&&S.itemsFor===t.id);i++) await new Promise(r=>setTimeout(r,100)); }
   const p=parseShared(text);
-  if(p.lat==null&&p.urls.length){ try{ const r=await nat("Share","resolve",{url:p.urls[0]}); const ll=r?.lat!=null?{lat:+r.lat,lng:+r.lng}:coordsIn((r?.urls||[]).join(" "));
+  if(p.lat==null&&p.urls.length){ try{ const r=await nat("SharedIn","resolve",{url:p.urls[0]}); const ll=r?.lat!=null?{lat:+r.lat,lng:+r.lng}:coordsIn((r?.urls||[]).join(" "));
     if(ll){ p.lat=ll.lat; p.lng=ll.lng; }
     if((!p.name||p.name==="נקודה מגוגל מפות")&&r?.title) p.name=r.title;
     if(!p.name){ const n=(r?.urls||[]).map(u=>decodeURIComponent((u.match(/\/maps\/place\/([^/@?]+)/)||[])[1]||"").replace(/\+/g," ")).find(Boolean); if(n) p.name=n; } }catch(e){} }

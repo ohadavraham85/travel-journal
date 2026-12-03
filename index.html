@@ -212,7 +212,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .srow{border:0;background:none;font:inherit;color:inherit;text-align:start;padding:0;cursor:pointer}
 .sched li.past{opacity:.5}.sbell{border:0;background:none;color:var(--dim);padding:0 4px;display:grid;align-self:start}.sbell svg{width:19px;height:19px}.sbell.on{color:var(--accent)}
 .schednote{display:flex;gap:6px;align-items:center;margin:4px 0 0;font-size:.82rem;color:var(--muted)}.schednote svg{width:14px;height:14px;flex:none}
-.sdel{border:0;background:none;color:var(--dim);font-size:1.3rem;line-height:1;padding:2px 6px;align-self:start}
+.sdel{border:0;background:none;color:var(--dim);font-size:1.5rem;line-height:1;padding:8px 10px;margin:-6px -4px;align-self:start;min-width:40px;min-height:40px}
 .lnk.del{color:#B5473A;border-color:#e8b4a6}
 .sched li{display:grid;grid-template-columns:56px 1fr auto auto auto;gap:10px;padding-block:6px;position:relative}
 .sched li::before{content:"";position:absolute;inset-inline-start:-23px;top:12px;width:10px;height:10px;border-radius:50%;background:#fff;border:3px solid var(--c)}
@@ -1502,7 +1502,9 @@ async function schedRowDelete(dayId,i){
   const day=S.items.find(x=>x.id===dayId); if(!day) return; const row=day.schedule[i]; if(!row) return; const now=Date.now();
   const strip=o=>{ const c={...o}; delete c._n; delete c.tripId; return c; };
   const plan=plansOf(S.items).find(p=>p.date===day.date&&schedIndex(day,p)===i);
-  const out=[{...strip(day),schedule:day.schedule.filter((_,j)=>j!==i),updatedAt:now}]; if(plan) out.push({id:plan.id,kind:"plan",createdAt:plan.createdAt,updatedAt:now,deleted:true});
+  // The same line twice (pasted twice) goes away together — otherwise the copy stays and it looks like nothing was deleted.
+  const same=j=>j===i||normTxt(day.schedule[j].x)===normTxt(row.x);
+  const out=[{...strip(day),schedule:day.schedule.filter((_,j)=>!same(j)),updatedAt:now}]; if(plan) out.push({id:plan.id,kind:"plan",createdAt:plan.createdAt,updatedAt:now,deleted:true});
   await saveRaw(out);
   toastActs(`נמחק: ${row.x}${plan?" (וגם מהתוכנית)":""}`,[["בטל",()=>saveRaw([{...strip(day),updatedAt:Date.now()},...(plan?[{...strip(plan),updatedAt:Date.now()}]:[])]).then(()=>toast("הוחזר ✓",1500))]],6000);
 }
@@ -1802,7 +1804,7 @@ function schedIndex(day,plan){
   return score>=.6?best:-1;
 }
 const schedKey=row=>`${row.t}|${row.x}`;
-function sortSched(rows){ return rows.sort((a,b)=>String(a.t||"99").padStart(5,"0").localeCompare(String(b.t||"99").padStart(5,"0"))); }
+function sortSched(rows){ const seen=new Set(); rows=rows.filter(r=>{ const k=r.t+"|"+normTxt(r.x); if(seen.has(k)) return false; seen.add(k); return true; }); return rows.sort((a,b)=>String(a.t||"99").padStart(5,"0").localeCompare(String(b.t||"99").padStart(5,"0"))); }
 // Items to write alongside a plan change (prev → next, or next=null when deleted).
 function schedFollow(prev,next){
   const days=S.items.filter(i=>i.kind==="day"), from=days.find(d=>d.date===prev.date), i=schedIndex(from,prev); if(i<0) return [];
@@ -2497,6 +2499,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [63,"מחיקה ב-× בסדר היום: אם אותה שורה הופיעה פעמיים (למשל אחרי הדבקה כפולה), שתיהן נמחקות – קודם נשארה העתקה ונראה כאילו לא נמחק כלום. ה-× גדול יותר וקל ללחוץ עליו."],
   [62,"שיתוף מגוגל מפות: בגוגל מפות לוחצים \"שיתוף\" ובוחרים \"יומן מסעות\" – המקום נוסף למפת התכנון, ביום ובשעה שהכי מתאימים לפי המקומות שכבר בתוכנית (בין שני המקומות שהוא בדרך ביניהם). אפשר לשנות לפני ששומרים. צריך להתקין את הגרסה החדשה."],
   [61,"תיקון מיקומים: מקומות מקרקוב שנפלו בטעות בוורשה מתוקנים לבד ועוברים לקרקוב. מסלול מטקסט שואל עכשיו \"באיזו עיר המקומות?\" ומחפש רק שם. מפת התכנון בלי קווי מסלול, ובזמן הטיול נפתחת על היום של היום. כשאתה יושב במקום – ה-GPS נכבה לגמרי וחוזר רק כשהטלפון מרגיש שזזת (צריך להתקין את הגרסה החדשה)."],
   [60,"שתי מפות נפרדות: בתכנון – מפה כחולה רק עם המקומות שתכננת, עם המספר והשם של כל מקום על המפה; ביומן – מפה כתומה רק עם מה שעשינו (תמונות והמסלול). לחיצה על מקום במפת התכנון פותחת כפתורי ניווט ב-Waze ובגוגל מפות."],

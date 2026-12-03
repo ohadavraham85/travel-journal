@@ -2499,6 +2499,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [66,"מקום ששותף מגוגל מפות מקבל מיקום על המפה גם כשהקישור לא כולל נקודה: לפי השם והכתובת שבקישור, ליד העיר שאתה נמצא בה. קישור גוגל מפות נשמר בפרטי המקום."],
   [65,"תוקן: שיתוף מגוגל מפות לא הגיע לאפליקציה בכלל (התנגשות עם כפתור השיתוף של האפליקציה עצמה). עכשיו מופיעה הודעה \"קיבלתי מקום\" וחלון \"להוסיף לתכנון?\". צריך להתקין את הגרסה החדשה."],
   [64,"שיתוף מגוגל מפות עובד גם כשהאפליקציה נפתחת מהשיתוף: מופיעה הודעה \"קיבלתי מקום\" ומיד אחריה חלון \"להוסיף לתכנון?\" עם היום והשעה. צריך להתקין את הגרסה החדשה."],
   [63,"מחיקה ב-× בסדר היום: אם אותה שורה הופיעה פעמיים (למשל אחרי הדבקה כפולה), שתיהן נמחקות – קודם נשארה העתקה ונראה כאילו לא נמחק כלום. ה-× גדול יותר וקל ללחוץ עליו."],
@@ -2646,12 +2647,23 @@ async function sharedPlace(text){
   const t=currentTrip()||activeTrip()||[...S.trips.values()].filter(x=>(x.end||x.start||"")>=todayStr()).sort((a,b)=>(a.start||"").localeCompare(b.start||""))[0];
   if(!t){ toast("כדי להוסיף מקום, צור קודם טיול",4000); return; }
   if(S.view.name!=="trip"||S.view.id!==t.id){ go("trip",t.id); for(let i=0;i<40&&!(S.itemsLoaded&&S.itemsFor===t.id);i++) await new Promise(r=>setTimeout(r,100)); }
-  const p=parseShared(text);
-  if(p.lat==null&&p.urls.length){ try{ const r=await nat("SharedIn","resolve",{url:p.urls[0]}); const ll=r?.lat!=null?{lat:+r.lat,lng:+r.lng}:coordsIn((r?.urls||[]).join(" "));
-    if(ll){ p.lat=ll.lat; p.lng=ll.lng; }
-    if((!p.name||p.name==="נקודה מגוגל מפות")&&r?.title) p.name=r.title;
-    if(!p.name){ const n=(r?.urls||[]).map(u=>decodeURIComponent((u.match(/\/maps\/place\/([^/@?]+)/)||[])[1]||"").replace(/\+/g," ")).find(Boolean); if(n) p.name=n; } }catch(e){} }
-  if(p.lat==null&&(p.addr||p.name)){ const dc=dayCity(todayStr()); const hit=await geocodePlace([p.addr&&p.name?p.name+", "+p.addr:"",p.addr,p.name],p.addr?null:(dc?{...dc,r:60}:null)).catch(()=>null); if(hit){ p.lat=hit.lat; p.lng=hit.lng; } }
+  const p=parseShared(text); let urls=p.urls.slice();
+  if(p.lat==null&&p.urls.length){ try{ const r=await nat("SharedIn","resolve",{url:p.urls[0]}); urls=urls.concat(r?.urls||[]);
+    const ll=r?.lat!=null?{lat:+r.lat,lng:+r.lng}:coordsIn(urls.join(" ")); if(ll){ p.lat=ll.lat; p.lng=ll.lng; }
+    if((!p.name||p.name==="נקודה מגוגל מפות")&&r?.title) p.name=r.title; }catch(e){} }
+  // What the long link says: "?q=Westfield Arkadia, Jana Pawła II 82, Warszawa" or "/maps/place/Westfield+Arkadia/".
+  const dec=x=>{ try{ return decodeURIComponent(String(x).replace(/\+/g," ")).trim(); }catch(e){ return String(x).replace(/\+/g," "); } };
+  const qtext=urls.map(u=>{ const m=u.match(/[?&](?:q|query|destination|daddr)=([^&#]+)/); return m?dec(m[1]):""; }).find(x=>x&&!/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(x))||"";
+  const pname=urls.map(u=>{ const m=u.match(/\/maps\/(?:place|search)\/([^/@?]+)/); return m?dec(m[1]):""; }).find(Boolean)||"";
+  if(!p.name||p.name==="נקודה מגוגל מפות") p.name=(qtext.split(",")[0]||pname||p.name).trim();
+  if(!p.addr&&qtext.includes(",")) p.addr=qtext.split(",").slice(1).join(",").trim();
+  if(p.lat==null){ const dc=dayCity(todayStr()), me=S.me?{lat:S.me.lat,lng:S.me.lng,r:60}:null, near=dc?{...dc,r:60}:me;
+    const full=[qtext,p.addr?p.name+", "+p.addr:"",p.addr].filter(Boolean), short=[pname,p.name].filter(Boolean);
+    let hit=full.length?await geocodePlace(full,null).catch(()=>null):null;
+    if(!hit) hit=await geocodePlace(short,near).catch(()=>null);
+    if(!hit&&me&&near!==me) hit=await geocodePlace(short,me).catch(()=>null);
+    if(hit){ p.lat=hit.lat; p.lng=hit.lng; } }
+  p.link=p.urls[0]||"";
   if(!p.name) p.name="מקום מגוגל מפות";
   shareSheet(t,p);
 }
@@ -2671,7 +2683,7 @@ function shareSheet(t,p){
     root.querySelector("#shno").onclick=closeSheet;
     root.querySelector("#shok").onclick=async()=>{ const date=dsel.value, time=tin.value, title=root.querySelector("#shn").value.trim()||p.name, now=Date.now(); closeSheet();
       if(date&&time&&sl.push>0&&root.querySelector("#shs")?.checked&&date===sl.date) await shiftAfter(date,m2t(t2m(time)-1),sl.push,{});
-      const plan={id:uid(),kind:"plan",type:PTYPE_GUESS(title),title,date,time,place:has?(nearestPlace(p.lat,p.lng,40)?.[0]||""):"",addr:p.addr||"",text:p.addr||"",...(has?{lat:+(+p.lat).toFixed(6),lng:+(+p.lng).toFixed(6)}:{}),createdAt:now,updatedAt:now};
+      const plan={id:uid(),kind:"plan",type:PTYPE_GUESS(title),title,date,time,place:has?(nearestPlace(p.lat,p.lng,40)?.[0]||""):"",addr:p.addr||"",text:[p.addr,p.link].filter(Boolean).join(" · "),...(has?{lat:+(+p.lat).toFixed(6),lng:+(+p.lng).toFixed(6)}:{}),createdAt:now,updatedAt:now};
       const out=[plan], day=date&&S.items.find(i=>i.kind==="day"&&i.date===date);
       if(day?.schedule?.length&&time){ const c={...day}; delete c._n; delete c.tripId; out.push({...c,schedule:sortSched([...day.schedule,{t:time,x:title}]),updatedAt:now}); }
       await saveRaw(out); if(date){ S.popen?.add(date); S.dayFilter=date; } S.tab="plan"; renderTripBody(); if(has) setTimeout(()=>fitTrip(true),300);

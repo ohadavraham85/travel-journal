@@ -2497,6 +2497,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [62,"שיתוף מגוגל מפות: בגוגל מפות לוחצים \"שיתוף\" ובוחרים \"יומן מסעות\" – המקום נוסף למפת התכנון, ביום ובשעה שהכי מתאימים לפי המקומות שכבר בתוכנית (בין שני המקומות שהוא בדרך ביניהם). אפשר לשנות לפני ששומרים. צריך להתקין את הגרסה החדשה."],
   [61,"תיקון מיקומים: מקומות מקרקוב שנפלו בטעות בוורשה מתוקנים לבד ועוברים לקרקוב. מסלול מטקסט שואל עכשיו \"באיזו עיר המקומות?\" ומחפש רק שם. מפת התכנון בלי קווי מסלול, ובזמן הטיול נפתחת על היום של היום. כשאתה יושב במקום – ה-GPS נכבה לגמרי וחוזר רק כשהטלפון מרגיש שזזת (צריך להתקין את הגרסה החדשה)."],
   [60,"שתי מפות נפרדות: בתכנון – מפה כחולה רק עם המקומות שתכננת, עם המספר והשם של כל מקום על המפה; ביומן – מפה כתומה רק עם מה שעשינו (תמונות והמסלול). לחיצה על מקום במפת התכנון פותחת כפתורי ניווט ב-Waze ובגוגל מפות."],
   [59,"גרירה חדשה וחלקה: לחיצה ארוכה וגרירה בתוך אותו יום בלבד – שאר המקומות זזים הצידה, והשעות, סדר היום והתזכורות מתעדכנים לבד. כפתור \"הזז\" הוסר. העברה ליום אחר דרך \"עריכה\": היום החדש נפתח ומראה איפה המקום נמצא."],
@@ -2596,6 +2597,81 @@ function setChannel(c){ try{ localStorage.setItem("tj-channel",c); }catch(e){} }
 const APK_URL = `https://github.com/ohadavraham85/travel-journal/releases/download/android-${CHANNEL}/travel-journal.apk`;
 const nat = (plugin,method,opts={}) => window.Capacitor.nativePromise(plugin,method,opts);
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
+/* ---------- A place shared from Google Maps ("שיתוף" → יומן מסעות) ----------
+   The shared text is "name \n address \n https://maps.app.goo.gl/…". The app finds the spot (the link's coordinates,
+   else the address), picks the trip day whose places are nearest, and slots it between the two places it lies between. */
+function parseShared(txt){
+  const urls=String(txt||"").match(/https?:\/\/\S+/g)||[], lines=String(txt||"").replace(/https?:\/\/\S+/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  let name=lines[0]||"", addr=lines.slice(1).join(", ");
+  if(/^\d+\s/.test(name)&&!addr){ addr=name; }
+  const ll=coordsIn(urls.join(" ")+" "+lines.join(" "));
+  const fromUrl=urls.map(u=>decodeURIComponent((u.match(/\/maps\/place\/([^/@?]+)/)||[])[1]||"").replace(/\+/g," ")).find(Boolean)||"";
+  if(!name||/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(name)) name=fromUrl||(ll?"נקודה מגוגל מפות":"");
+  return {name,addr,urls,...(ll||{})};
+}
+function coordsIn(s){
+  for(const re of [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,/@(-?\d+\.\d+),(-?\d+\.\d+)/,/[?&](?:q|query|ll|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/,/(?:^|\s)(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})(?:\s|$)/]){
+    const m=String(s||"").match(re); if(m) return {lat:+m[1],lng:+m[2]}; }
+  return null;
+}
+// The best day and spot for a place: the day with places nearest to it; within it, where it adds the least way.
+function slotFor(t,pt){
+  const days=tripDays(t), at=[pt.lng,pt.lat], ps=plansOf(S.items).filter(p=>p.lat!=null&&p.date&&p.type!=="flight"&&p.type!=="stay");
+  let date=null, best=30;
+  for(const d of days){ const dd=ps.filter(p=>p.date===d); if(!dd.length) continue; const m=Math.min(...dd.map(p=>hav(at,[p.lng,p.lat]))); if(m<best||(m===best&&d===todayStr())){ best=m; date=d; } }
+  const act=activeTrip()?.id===t.id;
+  if(date&&act&&date<todayStr()){ const fut=days.filter(d=>d>=todayStr()).find(d=>ps.some(p=>p.date===d&&hav(at,[p.lng,p.lat])<30)); date=fut||todayStr(); }
+  if(!date) date=act?todayStr():(days[0]||"");
+  const seq=ps.filter(p=>p.date===date).sort(byWhen); let pos=seq.length, cost=Infinity;
+  for(let i=0;i<=seq.length;i++){ const a=seq[i-1], b=seq[i], d=(x,y)=>hav([x.lng,x.lat],[y.lng,y.lat]);
+    const c=a&&b?d(a,pt)+d(pt,b)-d(a,b):a?d(a,pt):b?d(pt,b)+.3:0; if(c<cost){ cost=c; pos=i; } }
+  const prev=seq[pos-1], next=seq[pos], pm=t2m(prev?.time), nm=t2m(next?.time); let time="", push=0;
+  if(pm!=null&&nm!=null){ const gap=nm-pm; if(gap>=90) time=m2t(pm+Math.round(gap/2/5)*5); else { time=m2t(pm+30); push=pm+30+45-nm; } }
+  else if(pm!=null) time=m2t(pm+60); else if(nm!=null) time=m2t(Math.max(0,nm-60));
+  return {date,time,prev,next,push,near:date?best<30:false};
+}
+let sharing=false;
+async function checkShare(){
+  if(!NATIVE||sharing) return; let r; try{ r=await nat("Share","take"); }catch(e){ return; } if(!r?.text) return;
+  sharing=true; try{ await sharedPlace(r.text); }finally{ sharing=false; }
+}
+async function sharedPlace(text){
+  const t=currentTrip()||activeTrip()||[...S.trips.values()].filter(x=>(x.end||x.start||"")>=todayStr()).sort((a,b)=>(a.start||"").localeCompare(b.start||""))[0];
+  if(!t){ toast("כדי להוסיף מקום, צור קודם טיול",4000); return; }
+  if(S.view.name!=="trip"||S.view.id!==t.id){ go("trip",t.id); for(let i=0;i<40&&!(S.itemsLoaded&&S.itemsFor===t.id);i++) await new Promise(r=>setTimeout(r,100)); }
+  const p=parseShared(text); toast("מוסיף את המקום מגוגל מפות…",2500);
+  if(p.lat==null&&p.urls.length){ try{ const r=await nat("Share","resolve",{url:p.urls[0]}); const ll=r?.lat!=null?{lat:+r.lat,lng:+r.lng}:coordsIn((r?.urls||[]).join(" "));
+    if(ll){ p.lat=ll.lat; p.lng=ll.lng; }
+    if((!p.name||p.name==="נקודה מגוגל מפות")&&r?.title) p.name=r.title;
+    if(!p.name){ const n=(r?.urls||[]).map(u=>decodeURIComponent((u.match(/\/maps\/place\/([^/@?]+)/)||[])[1]||"").replace(/\+/g," ")).find(Boolean); if(n) p.name=n; } }catch(e){} }
+  if(p.lat==null&&(p.addr||p.name)){ const dc=dayCity(todayStr()); const hit=await geocodePlace([p.addr&&p.name?p.name+", "+p.addr:"",p.addr,p.name],p.addr?null:(dc?{...dc,r:60}:null)).catch(()=>null); if(hit){ p.lat=hit.lat; p.lng=hit.lng; } }
+  if(!p.name) p.name="מקום מגוגל מפות";
+  shareSheet(t,p);
+}
+function shareSheet(t,p){
+  const days=tripDays(t), has=p.lat!=null, sl=has?slotFor(t,p):{date:activeTrip()?.id===t.id?todayStr():days[0],time:""};
+  const why=sl.prev||sl.next?`בין ${[sl.prev?.title,sl.next?.title].filter(Boolean).map(x=>`"${x}"`).join(" ל-")}${sl.prev&&!sl.next?" (בסוף היום)":""}${!sl.prev&&sl.next?" (בתחילת היום)":""}`:"";
+  openSheet(`<h2>להוסיף לתכנון?</h2>
+    <label class="f"><span>מה</span><input type="text" id="shn" value="${esc(p.name)}"></label>
+    ${p.addr?`<p class="muted" style="margin:0">${esc(p.addr)}</p>`:""}
+    <p class="muted" style="margin:0">${has?(sl.near&&why?`שיבצתי ${esc(why)} – זה הכי בדרך.`:"המקום רחוק מכל מה שבתוכנית – בחר יום."):"לא מצאתי את המקום על המפה. הוא יישמר בלי מיקום, ואפשר לקבוע ב\"עריכה\"."}</p>
+    <div class="grid2"><label class="f"><span>יום</span><select id="shd">${days.map(d=>`<option value="${d}" ${d===sl.date?"selected":""}>${esc(dayLabel(t,d))}</option>`).join("")}<option value="">אולי (בלי יום)</option></select></label><label class="f"><span>שעה</span><input type="time" id="sht" value="${esc(sl.time)}"></label></div>
+    ${sl.push>0?`<label class="switch"><input type="checkbox" id="shs" checked> להזיז את מה שאחרי ב-${sl.push} דקות</label>`:""}
+    <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="shok">הוסף לתכנון</button><button class="btn ghost" id="shno">ביטול</button></div></div>`, root=>{
+    const dsel=root.querySelector("#shd"), tin=root.querySelector("#sht");
+    dsel.onchange=()=>{ if(!has) return; const pl=plansOf(S.items).filter(x=>x.date===dsel.value&&x.lat!=null); if(!pl.length){ tin.value=""; return; }
+      const s2=slotFor({...t,start:dsel.value,end:dsel.value},p); tin.value=s2.date===dsel.value?s2.time:""; };
+    root.querySelector("#shno").onclick=closeSheet;
+    root.querySelector("#shok").onclick=async()=>{ const date=dsel.value, time=tin.value, title=root.querySelector("#shn").value.trim()||p.name, now=Date.now(); closeSheet();
+      if(date&&time&&sl.push>0&&root.querySelector("#shs")?.checked&&date===sl.date) await shiftAfter(date,m2t(t2m(time)-1),sl.push,{});
+      const plan={id:uid(),kind:"plan",type:PTYPE_GUESS(title),title,date,time,place:has?(nearestPlace(p.lat,p.lng,40)?.[0]||""):"",addr:p.addr||"",text:p.addr||"",...(has?{lat:+(+p.lat).toFixed(6),lng:+(+p.lng).toFixed(6)}:{}),createdAt:now,updatedAt:now};
+      const out=[plan], day=date&&S.items.find(i=>i.kind==="day"&&i.date===date);
+      if(day?.schedule?.length&&time){ const c={...day}; delete c._n; delete c.tripId; out.push({...c,schedule:sortSched([...day.schedule,{t:time,x:title}]),updatedAt:now}); }
+      await saveRaw(out); if(date){ S.popen?.add(date); S.dayFilter=date; } S.tab="plan"; renderTripBody(); if(has) setTimeout(()=>fitTrip(true),300);
+      toast(`"${title}" נוסף ל${date?dayLabel(t,date).split(" · ")[0]:"אולי"}${time?` ב-${time}`:""} ✓`,3500); };
+  });
+}
+if(NATIVE){ document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(checkShare,500); }); setTimeout(checkShare,2500); }
 async function nativeFile(blob,name){
   // Android's WebView can't open or download blob: URLs, so files go to the app cache and out through the OS.
   const safe=String(name||"file").replace(/[^\w.\-]+/g,"_").replace(/^_+/,"")||"file";

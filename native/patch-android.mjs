@@ -42,5 +42,15 @@ const components = `
         </receiver>
 `;
 if (!m.includes(".TrackerService")) m = m.replace("</application>", components + "    </application>");
+// "Share" from Google Maps (or any app) → the journal adds the place to the plan.
+if (!m.includes("android.intent.action.SEND")) {
+  const i = m.indexOf("android.intent.action.MAIN"), e = m.indexOf("</intent-filter>", i) + "</intent-filter>".length;
+  m = m.slice(0, e) + `
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>` + m.slice(e);
+}
 await writeFile(manifest, m);
 console.log("patched", gradle, manifest);

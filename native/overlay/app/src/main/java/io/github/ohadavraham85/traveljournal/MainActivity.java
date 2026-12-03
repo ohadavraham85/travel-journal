@@ -1,5 +1,6 @@
 package io.github.ohadavraham85.traveljournal;
 
+import android.content.Intent;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
@@ -14,7 +15,16 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NotifyPlugin.class);
         registerPlugin(TrackerPlugin.class);
         registerPlugin(GoogleAuthPlugin.class);
+        registerPlugin(SharePlugin.class);
+        SharePlugin.fromIntent(getIntent());
         super.onCreate(savedInstanceState);
+    }
+
+    /** A place shared from Google Maps while the app is already open. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        SharePlugin.fromIntent(intent);
     }
 
     @Override

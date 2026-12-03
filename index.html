@@ -2499,6 +2499,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [64,"שיתוף מגוגל מפות עובד גם כשהאפליקציה נפתחת מהשיתוף: מופיעה הודעה \"קיבלתי מקום\" ומיד אחריה חלון \"להוסיף לתכנון?\" עם היום והשעה. צריך להתקין את הגרסה החדשה."],
   [63,"מחיקה ב-× בסדר היום: אם אותה שורה הופיעה פעמיים (למשל אחרי הדבקה כפולה), שתיהן נמחקות – קודם נשארה העתקה ונראה כאילו לא נמחק כלום. ה-× גדול יותר וקל ללחוץ עליו."],
   [62,"שיתוף מגוגל מפות: בגוגל מפות לוחצים \"שיתוף\" ובוחרים \"יומן מסעות\" – המקום נוסף למפת התכנון, ביום ובשעה שהכי מתאימים לפי המקומות שכבר בתוכנית (בין שני המקומות שהוא בדרך ביניהם). אפשר לשנות לפני ששומרים. צריך להתקין את הגרסה החדשה."],
   [61,"תיקון מיקומים: מקומות מקרקוב שנפלו בטעות בוורשה מתוקנים לבד ועוברים לקרקוב. מסלול מטקסט שואל עכשיו \"באיזו עיר המקומות?\" ומחפש רק שם. מפת התכנון בלי קווי מסלול, ובזמן הטיול נפתחת על היום של היום. כשאתה יושב במקום – ה-GPS נכבה לגמרי וחוזר רק כשהטלפון מרגיש שזזת (צריך להתקין את הגרסה החדשה)."],
@@ -2635,14 +2636,16 @@ function slotFor(t,pt){
 }
 let sharing=false;
 async function checkShare(){
-  if(!NATIVE||sharing) return; let r; try{ r=await nat("Share","take"); }catch(e){ return; } if(!r?.text) return;
-  sharing=true; try{ await sharedPlace(r.text); }finally{ sharing=false; }
+  if(!NATIVE||sharing||document.hidden) return; let r; try{ r=await nat("Share","take"); }catch(e){ return; } if(!r?.text) return;
+  sharing=true; toast("קיבלתי מקום מגוגל מפות…",2500);
+  try{ await sharedPlace(r.text); }catch(e){ console.error(e); toast("לא הצלחתי להוסיף את המקום: "+(e?.message||e),6000); }finally{ sharing=false; }
 }
 async function sharedPlace(text){
+  for(let i=0;i<50&&!S.trips?.size;i++) await new Promise(r=>setTimeout(r,100));   // just opened: the trips are still loading
   const t=currentTrip()||activeTrip()||[...S.trips.values()].filter(x=>(x.end||x.start||"")>=todayStr()).sort((a,b)=>(a.start||"").localeCompare(b.start||""))[0];
   if(!t){ toast("כדי להוסיף מקום, צור קודם טיול",4000); return; }
   if(S.view.name!=="trip"||S.view.id!==t.id){ go("trip",t.id); for(let i=0;i<40&&!(S.itemsLoaded&&S.itemsFor===t.id);i++) await new Promise(r=>setTimeout(r,100)); }
-  const p=parseShared(text); toast("מוסיף את המקום מגוגל מפות…",2500);
+  const p=parseShared(text);
   if(p.lat==null&&p.urls.length){ try{ const r=await nat("Share","resolve",{url:p.urls[0]}); const ll=r?.lat!=null?{lat:+r.lat,lng:+r.lng}:coordsIn((r?.urls||[]).join(" "));
     if(ll){ p.lat=ll.lat; p.lng=ll.lng; }
     if((!p.name||p.name==="נקודה מגוגל מפות")&&r?.title) p.name=r.title;
@@ -2674,7 +2677,7 @@ function shareSheet(t,p){
       toast(`"${title}" נוסף ל${date?dayLabel(t,date).split(" · ")[0]:"אולי"}${time?` ב-${time}`:""} ✓`,3500); };
   });
 }
-if(NATIVE){ document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(checkShare,500); }); setTimeout(checkShare,2500); }
+if(NATIVE){ document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(checkShare,500); }); setTimeout(checkShare,1500); setInterval(checkShare,2000); }
 async function nativeFile(blob,name){
   // Android's WebView can't open or download blob: URLs, so files go to the app cache and out through the OS.
   const safe=String(name||"file").replace(/[^\w.\-]+/g,"_").replace(/^_+/,"")||"file";

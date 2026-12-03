@@ -28,8 +28,11 @@ public class SharePlugin extends Plugin {
 
     static void fromIntent(Intent i) {
         if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
-        String t = i.getStringExtra(Intent.EXTRA_TEXT), s = i.getStringExtra(Intent.EXTRA_SUBJECT);
-        if (t == null) return;
+        // Some apps put the text as a CharSequence (getStringExtra would give null), some only in the clip.
+        CharSequence ct = i.getCharSequenceExtra(Intent.EXTRA_TEXT), cs = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+        if (ct == null && i.getClipData() != null && i.getClipData().getItemCount() > 0) ct = i.getClipData().getItemAt(0).getText();
+        if (ct == null) return;
+        String t = ct.toString(), s = cs == null ? null : cs.toString();
         pending = (s != null && !t.contains(s) ? s + "\n" : "") + t;
     }
 

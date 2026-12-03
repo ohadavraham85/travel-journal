@@ -135,7 +135,12 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .map.globe .maplibregl-ctrl-attrib{font-size:10px}
 /* Map markers position themselves exactly like MapLibre's own .maplibregl-marker (absolute at 0,0 + its transform),
    so they stay put even if the library's stylesheet is missing — never position:relative, which stacks them. */
-.gmk,.medot{position:absolute;top:0;left:0;will-change:transform;cursor:pointer}
+.gmk,.medot,.pmk{position:absolute;top:0;left:0;will-change:transform;cursor:pointer}
+.pmk i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--plan,#2F6FA8);color:var(--plan,#2F6FA8);font:800 11px var(--f-body);font-style:normal;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.pmk.done i{background:var(--plan,#2F6FA8);color:#fff;border-color:#fff}
+.pmk span{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis;background:rgba(255,255,255,.95);color:#1d3d5c;font:700 11.5px var(--f-body);padding:1px 7px;border-radius:7px;box-shadow:0 1px 4px rgba(0,0,0,.25);direction:rtl;pointer-events:none}
+.mapbox[data-kind="plan"]{box-shadow:0 0 0 3px #2F6FA833,var(--shadow)}.mapbox[data-kind="journal"]{box-shadow:0 0 0 3px #E0702033,var(--shadow)}
+.mapkind{position:absolute;bottom:12px;inset-inline-end:12px;z-index:3;border-radius:999px;padding:4px 11px;font:700 .78rem var(--f-body);color:#fff;box-shadow:var(--shadow)}
 .gmk .mtip{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;display:none}
 .map.showlabels .gmk .mtip{display:block}
 .medot{width:22px;height:22px;border-radius:50%;background:#2F7BE5;border:3px solid #fff;box-shadow:0 1px 6px #0006}
@@ -572,7 +577,7 @@ class SvgMap {
         const key=Math.floor(x/110)+":"+Math.floor(y/26); if(used.has(key)) continue; used.add(key);
         g.append("circle").attr("class","cdot").attr("cx",x).attr("cy",y).attr("r",2.2); g.append("text").attr("class","clabel").attr("x",x-5).attr("y",y+4).text(p[0]); if(++n>60) break; } }
     for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
-      g.append("path").attr("class","pl").attr("stroke",dayColor(this.trip,b.date)).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
+      g.append("path").attr("class","pl").attr("stroke",PLAN_C).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
     // Recorded GPS track = the real route. Days without a track fall back to a line through that day's stops.
     let anim=null;
     for(const seg of routeSegments(this.tracks,this.stops,this.plans)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
@@ -580,7 +585,7 @@ class SvgMap {
     if(anim&&this.animateNext&&sp.length<2){ const L=anim.node().getTotalLength(); anim.classed("draw",true).style("--len",L); this.animateNext=false; }
     if(sp.length>1){ const p=g.append("path").attr("class","rt").attr("d",this.line(sp)); if(this.animateNext){ const L=p.node().getTotalLength(); p.classed("draw",true).style("--len",L); this.animateNext=false; } }
     const showLabels=k>=150;
-    this.plans.forEach(p=>{ const [x,y]=this.screen(p.lng,p.lat); if(x<-30||y<-30||x>this.w+30||y>this.h+30) return; const c=dayColor(this.trip,p.date);
+    this.plans.forEach(p=>{ const [x,y]=this.screen(p.lng,p.lat); if(x<-30||y<-30||x>this.w+30||y>this.h+30) return; const c=PLAN_C;
       const m=g.append("g").attr("class","mk").attr("transform",`translate(${x},${y})`);
       m.append("circle").attr("class","dot").attr("r",7.5).attr("fill",c);
       m.on("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); }); });
@@ -660,13 +665,13 @@ class LeafMap {
     const ll=p=>[p.lat,p.lng];
     // Plan: dashed line per day, in the day's colour.
     for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
-      L.polyline([ll(a),ll(b)],{color:dayColor(this.trip,b.date),weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
+      L.polyline([ll(a),ll(b)],{color:PLAN_C,weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
     // The real route: recorded tracks, or a line through the stops on days without one.
     const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E07020",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
     for(const seg of routeSegments(this.tracks,this.stops,this.plans)) route(seg.map(p=>[p[1],p[0]]));
     // Markers: planned places as coloured dots, journal stops as photos (or numbers) on top.
     for(const p of this.plans){
-      const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:dayColor(this.trip,p.date),fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
+      const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:PLAN_C,fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
       mk.on("click",()=>this.opts.onMarker&&this.opts.onMarker(p)); }
     this.stops.forEach((p,i)=>{
       const ph=p.photos?.find(a=>assetSrc(a)), last=i===this.stops.length-1;
@@ -740,6 +745,7 @@ async function downloadTripMaps(tripId,onProgress=()=>{}){
 }
 const mapMode=()=>{ try{ return localStorage.getItem(MAP_MODE_KEY)||"sat"; }catch(e){ return "sat"; } };
 const ROUTE_C="#E07020";
+const PLAN_C="#2F6FA8";   // the plan's map is blue; the journal's (what we did) is orange
 function globeStyle(mode){
   const vis=on=>({visibility:on?"visible":"none"});
   return {version:8,projection:{type:"globe"},
@@ -774,7 +780,7 @@ class GlobeMap {
     m.on("moveend",()=>{ if(this.ready&&Math.abs(m.getZoom()-(this.lastZ??-9))>.1){ this.placeMarkers(); } this.opts.onMove&&this.opts.onMove(this.center()); });
     m.on("zoomend",()=>this.labels());
     m.on("click",e=>{ const f=this.ready&&m.queryRenderedFeatures(e.point,{layers:["plans"]})[0];
-      if(f){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank({lng:e.lngLat.lng,lat:e.lngLat.lat}); });
+      if(f&&this.plans.length){ const p=this.plans[f.properties.i]; if(p&&this.opts.onMarker) this.opts.onMarker(p); } else if(this.opts.onBlank) this.opts.onBlank({lng:e.lngLat.lng,lat:e.lngLat.lat}); });
     m.on("mouseenter","plans",()=>m.getCanvas().style.cursor="pointer"); m.on("mouseleave","plans",()=>m.getCanvas().style.cursor="");
     this.ro=new ResizeObserver(()=>m.resize()); this.ro.observe(host);
   }
@@ -795,11 +801,11 @@ class GlobeMap {
   draw(){
     const m=this.m, line=c=>({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:c}});
     const pl=[]; for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
-      pl.push({type:"Feature",properties:{c:dayColor(this.trip,b.date)},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
+      pl.push({type:"Feature",properties:{c:PLAN_C},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
     m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
     const segs=routeSegments(this.tracks,this.stops,this.plans).map(seg=>seg.map(p=>[p[0],p[1]]));
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
-    m.getSource("plans").setData({type:"FeatureCollection",features:this.plans.map((p,i)=>({type:"Feature",properties:{i,c:dayColor(this.trip,p.date),v:!!p.done},geometry:{type:"Point",coordinates:[p.lng,p.lat]}}))});
+    m.getSource("plans").setData({type:"FeatureCollection",features:[]});   // drawn as named markers below
     this.placeMarkers();
   }
   // Journal stops as photo markers. Stops that would overlap on screen join one marker with a count; tapping it zooms in.
@@ -827,6 +833,14 @@ class GlobeMap {
         if(ea-w<2e-4&&no-s<2e-4||m.getZoom()>=17.5) return open(top);              // the same spot: open it
         m.fitBounds([[w,s],[ea,no]],{padding:70,maxZoom:18,duration:700}); });
       this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([top.lng,top.lat]).addTo(m)); }
+    // Planned places: a numbered pin with its name. Names that would cover each other: the earlier one keeps its name.
+    const boxes=[], ordered=this.plans.map((p,i)=>({p,i})).sort((a,b)=>byWhen(a.p,b.p));
+    ordered.forEach(({p},k)=>{ const xy=m.project([p.lng,p.lat]), name=p.title||p.place||"", w=Math.min(170,name.length*7+16), bx={x1:xy.x-w/2,x2:xy.x+w/2,y1:xy.y+9,y2:xy.y+29};
+      const fits=!boxes.some(b=>bx.x1<b.x2&&bx.x2>b.x1&&bx.y1<b.y2&&bx.y2>b.y1); if(fits) boxes.push(bx);
+      const el=document.createElement("div"); el.className="pmk"+(p.done?" done":"");
+      el.innerHTML=`<i>${k+1}</i>${fits&&name?`<span>${esc(name)}</span>`:""}`;
+      el.addEventListener("click",e=>{ e.stopPropagation(); this.opts.onMarker&&this.opts.onMarker(p); });
+      this.markers.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m)); });
     this.labels();
   }
   labels(){ this.host.classList.toggle("showlabels",this.m.getZoom()>=13); }
@@ -840,7 +854,7 @@ class GlobeMap {
     if(pts.length===1||opt.k) return this.centerOn({lng:pts[0][0],lat:pts[0][1]}, opt.k||900, opt.animate!==false);
     let w=180,s=90,e=-180,n=-90; for(const p of pts){ w=Math.min(w,p[0]); e=Math.max(e,p[0]); s=Math.min(s,p[1]); n=Math.max(n,p[1]); }
     const pad=opt.pad||40;
-    this.later(()=>this.m.fitBounds([[w,s],[e,n]],{padding:{top:opt.padTop||60,bottom:pad,left:pad,right:pad},maxZoom:15,duration:opt.animate===false?0:900}));
+    this.later(()=>this.m.fitBounds([[w,s],[e,n]],{padding:{top:opt.padTop||60,bottom:opt.padBottom||pad,left:pad,right:Math.max(40,pad-20)},maxZoom:15,duration:opt.animate===false?0:900}));
   }
   destroy(){ this.ro.disconnect(); for(const mk of this.markers) mk.remove(); if(this.me) this.me.remove(); this.m.remove(); this.host.innerHTML=""; this.host.classList.remove("globe","showlabels"); }
 }
@@ -1109,7 +1123,7 @@ function renderTrip(){
    <div class="wrap">
     <div class="stats" id="stats"></div>
     <div class="stamps" id="stamps"></div>
-    <div class="mapbox"><div id="map"></div><div class="daypills" id="daypills"></div><button class="btn small explorebtn" id="mexp" hidden>${ico("star")}הצעות באזור הזה</button><div class="maptools"><button class="iconbtn glass" id="mfit" aria-label="הצג את כל המסלול">${ico("fit")}</button><button class="iconbtn glass" id="mlayer" aria-label="לוויין או מפה" hidden>${ico("layers")}</button><button class="iconbtn glass" id="mme" aria-label="איפה אני" hidden>${ico("here")}</button></div><div id="mpop"></div></div>
+    <div class="mapbox"><div id="map"></div><div class="daypills" id="daypills"></div><span class="mapkind" id="mkind"></span><button class="btn small explorebtn" id="mexp" hidden>${ico("star")}הצעות באזור הזה</button><div class="maptools"><button class="iconbtn glass" id="mfit" aria-label="הצג את כל המסלול">${ico("fit")}</button><button class="iconbtn glass" id="mlayer" aria-label="לוויין או מפה" hidden>${ico("layers")}</button><button class="iconbtn glass" id="mme" aria-label="איפה אני" hidden>${ico("here")}</button></div><div id="mpop"></div></div>
     <div class="tabs glass" role="tablist" id="tabs"></div>
     <div class="panel" id="panel"></div></div>
    <button class="btn fab" id="fab" hidden></button>`;
@@ -1134,9 +1148,12 @@ function renderTripHead(){
   const ts=$("#tset"); if(ts) ts.onclick=()=>tripSheet(currentTrip());
   const tk=$("#ttrack"); if(tk) tk.onclick=()=>trackSheet(currentTrip());
 }
-function planPoints(){ return plansOf(S.items).filter(i=>i.lat!=null && (!S.dayFilter || i.date===S.dayFilter)); }
-function stopPoints(){ return stopsOf(S.items).filter(s=>s.lat!=null && (!S.dayFilter || s.date===S.dayFilter)); }
-function trackList(){ return tracksOf(S.items).filter(t=>!S.dayFilter || t.date===S.dayFilter); }
+// Two separate maps: the plan's (blue: the places you planned, with their names) and the journal's (orange: where you
+// actually went, photos and the recorded route). They never mix.
+const mapKind=()=>S.tab==="journal"?"journal":"plan";
+function planPoints(){ return mapKind()!=="plan"?[]:plansOf(S.items).filter(i=>i.lat!=null && (!S.dayFilter || i.date===S.dayFilter)); }
+function stopPoints(){ return mapKind()!=="journal"?[]:stopsOf(S.items).filter(s=>s.lat!=null && (!S.dayFilter || s.date===S.dayFilter)); }
+function trackList(){ return mapKind()!=="journal"?[]:tracksOf(S.items).filter(t=>!S.dayFilter || t.date===S.dayFilter); }
 // Where am I: the phone's position while the trip page is open (and the tracker's last point as a first guess).
 function startMeWatch(ask){
   if(S.meWatch!=null||!navigator.geolocation) return;
@@ -1149,7 +1166,7 @@ function startMeWatch(ask){
 }
 function stopMeWatch(){ if(S.meWatch!=null){ navigator.geolocation.clearWatch(S.meWatch); S.meWatch=null; } }
 document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopMeWatch(); else if(S.view.name==="trip"&&S.map?.setMe) startMeWatch(false); });
-function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]).concat(sampleTrack(trackList(),10)); S.map.fit(pts,{animate,padTop:64}); }
+function fitTrip(animate){ if(!S.map) return; const pts=[...stopPoints(),...planPoints()].map(p=>[p.lng,p.lat]).concat(sampleTrack(trackList(),10)); S.map.fit(pts,{animate,padTop:70,padBottom:80,pad:70}); }
 // "What's here?" on the trip map: the named places at a tapped point, each one tap away from the plan.
 async function whatsHerePop(ll){
   const box=$("#mpop"), t=currentTrip(); if(!box||!t) return;
@@ -1175,7 +1192,7 @@ async function searchPlacesOnline(q,near){
     return {name,kind,lat:+(+x.lat).toFixed(6),lng:+(+x.lon).toFixed(6),city:a.city||a.town||a.village||a.municipality||"",addr:[a.road,a.house_number,a.city||a.town||a.village].filter(Boolean).join(" ")}; });
 }
 function showPop(p){
-  const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? "#B8531A" : dayColor(t,p.date);
+  const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? ROUTE_C : PLAN_C;
   const img0 = p.kind==="stop" ? p.photos?.[0] : p.photo; const img=assetSrc(img0);
   const n = p.date&&t.start ? dayDiff(t.start,p.date)+1 : null;
   box.innerHTML=`<div class="mpop ${img?"":"noimg"}" style="--c:${c}">${img?`<img src="${esc(img)}" alt="">`:""}<div class="b"><h4>${esc(p.title||p.place||"")}</h4><div class="tags"><span class="tag t">${p.kind==="stop"?"ביומן":esc(PLAN_TYPES[p.type]||"")}</span>${n>0?`<span class="tag">יום ${n}</span>`:""}</div><div class="acts">${navLinks(p.lat,p.lng)}<button class="lnk" id="popgo">לפרטים</button></div></div><button class="x" aria-label="סגור">×</button></div>`;
@@ -1191,10 +1208,16 @@ function renderTripBody(){
   $("#stats").innerHTML=stats.map(([k,v,l,sub])=>`<button class="stat" data-stat="${k}"><b>${v}</b><span>${l}</span>${sub?`<small>${esc(sub)}</small>`:""}</button>`).join("");
   $("#stats").querySelectorAll("[data-stat]").forEach(b=>b.onclick=()=>statSheet(t,b.dataset.stat));
   $("#stamps").innerHTML=st.countries.map(c=>`<span class="stamp">${esc(c)}</span>`).join("");
-  const dates=[...new Set(plansOf(S.items).concat(stopsOf(S.items)).filter(i=>i.lat!=null).concat(tracksOf(S.items)).map(i=>i.date).filter(Boolean))].sort();
+  const mk=mapKind(); $(".mapbox")?.setAttribute("data-kind",mk);
+  const kc=$("#mkind"); if(kc){ kc.textContent=mk==="plan"?"מפת התכנון":"מפת היומן"; kc.style.background=mk==="plan"?PLAN_C:ROUTE_C; }
+  const ex=$("#mexp"); if(ex&&S.canWrite) ex.hidden=mk!=="plan";
+  const dates=[...new Set((mk==="plan"?plansOf(S.items).filter(i=>i.lat!=null):stopsOf(S.items).filter(i=>i.lat!=null).concat(tracksOf(S.items))).map(i=>i.date).filter(Boolean))].sort();
+  if(S.dayFilter&&!dates.includes(S.dayFilter)) S.dayFilter=null;
   $("#daypills").innerHTML = dates.length>1 ? `<button aria-pressed="${!S.dayFilter}" data-df="">כל הימים</button>`+dates.map(d=>{ const n=t.start?dayDiff(t.start,d)+1:null; return `<button style="--c:${dayColor(t,d)}" aria-pressed="${S.dayFilter===d}" data-df="${d}">${n>0?`יום ${n}`:esc(fmtShort.format(parseD(d)))}</button>`; }).join("") : "";
   $("#daypills").querySelectorAll("[data-df]").forEach(b=>b.onclick=()=>{ S.dayFilter=b.dataset.df||null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); });
   S.map.setData(stopPoints(), planPoints(), t, trackList());
+  if(S.lastMapKind&&S.lastMapKind!==mk){ $("#mpop").innerHTML=""; if(stopPoints().length+planPoints().length+trackList().length) fitTrip(true); }
+  S.lastMapKind=mk;
   // Fit once on open, and again the first time something appears on an empty map (e.g. the first tracked points).
   const hasPts=stopPoints().length+planPoints().length+trackList().length>0;
   if(S.itemsLoaded && (!S.fitted || (!S.hadPts && hasPts))){ S.fitted=true; S.hadPts=hasPts; S.map.animateNext=true; fitTrip(false); }
@@ -2428,6 +2451,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [60,"שתי מפות נפרדות: בתכנון – מפה כחולה רק עם המקומות שתכננת, עם המספר והשם של כל מקום על המפה; ביומן – מפה כתומה רק עם מה שעשינו (תמונות והמסלול). לחיצה על מקום במפת התכנון פותחת כפתורי ניווט ב-Waze ובגוגל מפות."],
   [59,"גרירה חדשה וחלקה: לחיצה ארוכה וגרירה בתוך אותו יום בלבד – שאר המקומות זזים הצידה, והשעות, סדר היום והתזכורות מתעדכנים לבד. כפתור \"הזז\" הוסר. העברה ליום אחר דרך \"עריכה\": היום החדש נפתח ומראה איפה המקום נמצא."],
   [58,"גרירה קלה יותר: לוחצים לחיצה ארוכה (חצי שנייה) על מקום או על שורה בסדר היום – הטלפון רוטט – וגוררים למעלה או למטה. השעות מסתדרות לבד."],
   [57,"מחיקה ישר מהרשימה: כפתור \"מחק\" על כל מקום בתוכנית ו-× ליד כל שורה בסדר היום, בלי להיכנס לעריכה. מחיקת מקום מוחקת גם את השורות שלו בסדר היום, ויש \"בטל\" למקרה של טעות."],

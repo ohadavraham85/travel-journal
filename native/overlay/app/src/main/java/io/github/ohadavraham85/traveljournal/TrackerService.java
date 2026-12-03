@@ -85,7 +85,7 @@ public class TrackerService extends Service {
     static volatile boolean running;
     /** The running service, so a new battery setting applies at once. */
     static volatile TrackerService instance;
-    /** True while standing still: GPS is off, a cheap network location is checked every few minutes instead. */
+    /** True while standing still: GPS is off; the motion sensor (or, without it, a rare network check) wakes it. */
     static volatile boolean still;
 
     static final long STILL_AFTER_SEC = 5 * 60;
@@ -114,7 +114,7 @@ public class TrackerService extends Service {
             if (!still && !"precise".equals(power()) && prefs.contains("anchorT") && now - prefs.getLong("anchorT", now) >= STILL_AFTER_SEC) {
                 setStill(true);
             }
-            if (still && night != isNight()) { night = isNight(); reRequest(); }
+            if (still && night != isNight()) { night = isNight(); if (!canRecognizeActivity(TrackerService.this)) reRequest(); }
             handler.postDelayed(this, 60_000);
         }
     };
@@ -193,6 +193,10 @@ public class TrackerService extends Service {
      */
     private LocationRequest request() {
         String p = power();
+        if (still && canRecognizeActivity(this)) {
+            // GPS fully off: only locations other apps already asked for (no battery). The motion sensor wakes us.
+            return new LocationRequest.Builder(Priority.PRIORITY_PASSIVE, 600_000).setMinUpdateIntervalMillis(60_000).build();
+        }
         if (still) {
             boolean saver = "saver".equals(p);
             if (night) {
@@ -613,7 +617,7 @@ public class TrackerService extends Service {
     private Notification buildTrackingNotification() {
         float kmToday = day(System.currentTimeMillis() / 1000).equals(prefs.getString("kmDay", "")) ? prefs.getFloat("kmToday", 0f) : 0f;
         String text = still
-            ? String.format(Locale.US, night ? "היום: %.1f ק״מ · מצב לילה – חוסך סוללה" : "היום: %.1f ק״מ · עומדים במקום – חוסך סוללה", kmToday)
+            ? String.format(Locale.US, night ? "היום: %.1f ק״מ · מצב לילה – חוסך סוללה" : "היום: %.1f ק״מ · עומדים במקום – GPS כבוי", kmToday)
             : String.format(Locale.US, "היום: %.1f ק״מ · ממשיך גם כשהמסך כבוי", kmToday);
         PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, TrackerService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_TRACK) : new Notification.Builder(this);

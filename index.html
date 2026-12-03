@@ -580,7 +580,7 @@ class SvgMap {
       g.append("path").attr("class","pl").attr("stroke",PLAN_C).attr("d",this.line([[a.lng,a.lat],[b.lng,b.lat]])); }
     // Recorded GPS track = the real route. Days without a track fall back to a line through that day's stops.
     let anim=null;
-    for(const seg of routeSegments(this.tracks,this.stops,this.plans)){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
+    for(const seg of routeSegments(this.tracks,this.stops,[])){ const d=this.trackLine(seg.map(p=>[p[0],p[1],0])); if(d) anim=g.append("path").attr("class","rt").attr("d",d); }
     const sp=[];
     if(anim&&this.animateNext&&sp.length<2){ const L=anim.node().getTotalLength(); anim.classed("draw",true).style("--len",L); this.animateNext=false; }
     if(sp.length>1){ const p=g.append("path").attr("class","rt").attr("d",this.line(sp)); if(this.animateNext){ const L=p.node().getTotalLength(); p.classed("draw",true).style("--len",L); this.animateNext=false; } }
@@ -668,7 +668,7 @@ class LeafMap {
       L.polyline([ll(a),ll(b)],{color:PLAN_C,weight:3,dashArray:"1 8",lineCap:"round",opacity:.9,interactive:false}).addTo(L_); }
     // The real route: recorded tracks, or a line through the stops on days without one.
     const route=pts=>{ if(pts.length<2) return; L.polyline(pts,{color:"#fff",weight:8,opacity:.9,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); L.polyline(pts,{color:"#E07020",weight:4.5,lineCap:"round",lineJoin:"round",interactive:false}).addTo(L_); };
-    for(const seg of routeSegments(this.tracks,this.stops,this.plans)) route(seg.map(p=>[p[1],p[0]]));
+    for(const seg of routeSegments(this.tracks,this.stops,[])) route(seg.map(p=>[p[1],p[0]]));
     // Markers: planned places as coloured dots, journal stops as photos (or numbers) on top.
     for(const p of this.plans){
       const mk=L.circleMarker(ll(p),{radius:7,color:"#fff",weight:2.5,fillColor:PLAN_C,fillOpacity:1,bubblingMouseEvents:false}).addTo(M);
@@ -803,7 +803,7 @@ class GlobeMap {
     const pl=[]; for(let i=1;i<this.plans.length;i++){ const a=this.plans[i-1], b=this.plans[i];
       pl.push({type:"Feature",properties:{c:PLAN_C},geometry:{type:"LineString",coordinates:[[a.lng,a.lat],[b.lng,b.lat]]}}); }
     m.getSource("planlines").setData({type:"FeatureCollection",features:pl});
-    const segs=routeSegments(this.tracks,this.stops,this.plans).map(seg=>seg.map(p=>[p[0],p[1]]));
+    const segs=routeSegments(this.tracks,this.stops,[]).map(seg=>seg.map(p=>[p[0],p[1]]));
     m.getSource("route").setData({type:"FeatureCollection",features:segs.map(line)});
     m.getSource("plans").setData({type:"FeatureCollection",features:[]});   // drawn as named markers below
     this.placeMarkers();
@@ -929,6 +929,8 @@ async function loadItems(){
   S.items=list; S.itemsLoaded=true;
   if(!S.visiting){ S.visiting=true; autoVisit(id).then(n=>{ S.visiting=false; if(n&&S.itemsFor===id){ toast(n===1?"סימנתי מקום אחד מהתוכנית כ\"היינו\" ✓":`סימנתי ${n} מקומות מהתוכנית כ"היינו" ✓`); loadItems(); } }).catch(()=>{ S.visiting=false; }); }
   if(S.view.name==="trip") renderTripBody();
+  if(!S.geofix){ S.geofix=true; Store.getMeta("geofix1:"+id).then(async done=>{ if(done||S.itemsFor!==id||!navigator.onLine) return; const r=await fixMisplaced(); await Store.putMeta("geofix1:"+id,1);
+    if(r.moved||r.cleared) toast(`תיקנתי מקומות שהיו בעיר הלא נכונה: ${r.moved} הועברו למקום הנכון${r.cleared?`, ${r.cleared} בלי מיקום (אפשר "מצא מיקום")`:""} ✓`,5000); }).catch(()=>{}).finally(()=>{ S.geofix=false; }); }
 }
 
 async function boot(){
@@ -953,7 +955,7 @@ function route(){
 function go(name, id){ const h = name==="trip" ? `#t-${id}` : ""; if(location.hash!==h){ if(h) location.hash=h; else { history.replaceState(null,"",location.pathname+location.search); route(); } } else route(); }
 function closeItems(){ S.items=[]; S.itemsFor=null; stopMeWatch(); if(S.map){ S.map.destroy(); S.map=null; } }
 function openTrip(id){
-  if(S.itemsFor!==id){ setTimeout(()=>autoSyncDrive(S.trips.get(id)),2500); closeItems(); S.itemsFor=id; S.scrolledToday=false; S.itemsLoaded=false; S.fitted=false; S.dayFilter=null; S.open=new Set(); S.tab="plan"; loadItems(); scrollTo(0,0); }
+  if(S.itemsFor!==id){ setTimeout(()=>autoSyncDrive(S.trips.get(id)),2500); closeItems(); S.itemsFor=id; S.scrolledToday=false; S.itemsLoaded=false; S.fitted=false; S.dayFilter=activeTrip()?.id===id?todayStr():null; S.open=new Set(); S.tab="plan"; loadItems(); scrollTo(0,0); }
   S.view={name:"trip",id}; render();
 }
 
@@ -1212,7 +1214,7 @@ function renderTripBody(){
   const kc=$("#mkind"); if(kc){ kc.textContent=mk==="plan"?"מפת התכנון":"מפת היומן"; kc.style.background=mk==="plan"?PLAN_C:ROUTE_C; }
   const ex=$("#mexp"); if(ex&&S.canWrite) ex.hidden=mk!=="plan";
   const dates=[...new Set((mk==="plan"?plansOf(S.items).filter(i=>i.lat!=null):stopsOf(S.items).filter(i=>i.lat!=null).concat(tracksOf(S.items))).map(i=>i.date).filter(Boolean))].sort();
-  if(S.dayFilter&&!dates.includes(S.dayFilter)) S.dayFilter=null;
+  if(S.itemsLoaded&&S.dayFilter&&!dates.includes(S.dayFilter)) S.dayFilter=null;
   $("#daypills").innerHTML = dates.length>1 ? `<button aria-pressed="${!S.dayFilter}" data-df="">כל הימים</button>`+dates.map(d=>{ const n=t.start?dayDiff(t.start,d)+1:null; return `<button style="--c:${dayColor(t,d)}" aria-pressed="${S.dayFilter===d}" data-df="${d}">${n>0?`יום ${n}`:esc(fmtShort.format(parseD(d)))}</button>`; }).join("") : "";
   $("#daypills").querySelectorAll("[data-df]").forEach(b=>b.onclick=()=>{ S.dayFilter=b.dataset.df||null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); });
   S.map.setData(stopPoints(), planPoints(), t, trackList());
@@ -1653,7 +1655,33 @@ function parseRouteText(txt){
 }
 /* Finding a place on the map from an address or a name. The reference point is where the trip is that day (or where
    you are) — not the trip's first place, which may be the airport at home. Two free services, the second as backup. */
+// Where the cities of ALIAS are (some aren't in the world places list).
+const CITY_LL={"אושוויץ":[50.034,19.21,"Oświęcim"],"ויליצקה":[49.987,20.065,"Wieliczka"],"קרקוב":[50.062,19.937,"Kraków"],"ורשה":[52.23,21.012,"Warszawa"],"סוסנוביץ":[50.286,19.104,"Sosnowiec"],"לודז׳":[51.76,19.457,"Łódź"],"לובלין":[51.246,22.568,"Lublin"],"גדנסק":[54.352,18.646,"Gdańsk"],"ורוצלב":[51.108,17.038,"Wrocław"],"זקופנה":[49.299,19.949,"Zakopane"],"קטוביץ":[50.264,19.023,"Katowice"],"טיקוצ׳ין":[53.2,22.77,"Tykocin"],"ביאליסטוק":[53.133,23.163,"Białystok"]};
+function cityLL(name){
+  const h=hebCity(String(name||"").replace(/\s*\(.*$/,"").trim()); if(CITY_LL[h]){ const [lat,lng,q]=CITY_LL[h]; return {lat,lng,q,name:h}; }
+  const n=norm(String(name||"").trim()); const p=n.length>=3&&PLACES.find(p=>p[5]===n||p[4]===n); return p?{lat:p[2],lng:p[3],q:p[0],name:p[0]}:null;
+}
+// The cities a text speaks of, most mentioned first ("…העיר העתיקה של קרקוב…" → קרקוב).
+function citiesIn(txt){
+  const words=normTxt(txt).split(" ").map(w=>w.replace(/^[והבלמש]{1,2}(?=.{3})/,"")), cnt=new Map();
+  for(const g of ALIAS){ const n=words.filter(w=>g.some(a=>w===a||w.startsWith(a)&&a.length>=4)).length; if(n) cnt.set(g[0],n); }
+  return [...cnt].sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+}
+const goesTo=x=>String(x||"").match(/^(?:נסיעה|טיסה|חזרה)\s+(?:ל|אל\s+)?(.+)$/)?.[1]?.replace(/\s*\(.*$/,"")||"";
+/* The city a day's visits are in — from the day's title and its pasted text, not counting where the day ends
+   ("…נסיעה לוורשה"); if that leaves nothing, where the day before ended. Never the place we're sitting now. */
+function dayCity(date,extra=""){
+  const dayOf=d=>S.items.find(i=>i.kind==="day"&&i.date===d), day=dayOf(date), sch=day?.schedule||[];
+  const dest=hebCity(goesTo(sch.slice(-1)[0]?.x)||goesTo(String(extra).trim().split(/\r?\n/).slice(-1)[0]));
+  const parts=String(day?.title||"").split(/\s*(?:←|→|,|·|-)\s*/).map(hebCity).filter(x=>x&&x!==dest&&cityLL(x));
+  const fromTxt=citiesIn(String(extra)+" "+(day?.summary||"")).filter(x=>x!==dest);
+  for(const c of [...parts,...fromTxt]){ const ll=cityLL(c); if(ll) return ll; }
+  const prev=date&&tripDays(currentTrip()).filter(d=>d<date).pop(), pd=prev&&dayOf(prev);
+  if(pd){ const end=goesTo((pd.schedule||[]).slice(-1)[0]?.x)||String(pd.title||"").split(/\s*(?:←|→)\s*/).pop(); const ll=cityLL(end); if(ll) return ll; }
+  return null;
+}
 function geoNear(date){
+  const dc=date&&dayCity(date); if(dc) return {...dc,r:35};
   const pl=plansOf(S.items).filter(p=>p.lat!=null&&p.type!=="flight"&&p.date);
   if(date){ const best=pl.slice().sort((a,b)=>Math.abs(dayDiff(a.date,date))-Math.abs(dayDiff(b.date,date)))[0]; if(best&&Math.abs(dayDiff(best.date,date))<=1) return {lat:best.lat,lng:best.lng}; }
   if(S.me) return {lat:S.me.lat,lng:S.me.lng};
@@ -1665,12 +1693,27 @@ async function photonSearch(q,near){
   return ((await r.json()).features||[]).map(f=>({name:f.properties?.name||q,lat:+f.geometry.coordinates[1],lng:+f.geometry.coordinates[0],city:f.properties?.city||""}));
 }
 async function geocodePlace(queries,near){
-  const city=near?(nearestPlace(near.lat,near.lng,60)?.[0]||""):"", ok=x=>x&&isFinite(x.lat)&&(!near||hav([near.lng,near.lat],[x.lng,x.lat])<80);
+  const city=near?(near.q||nearestPlace(near.lat,near.lng,60)?.[0]||""):"", ok=x=>x&&isFinite(x.lat)&&(!near||hav([near.lng,near.lat],[x.lng,x.lat])<(near.r||80));
   for(const q0 of queries.filter(Boolean)){ const qs=city&&!q0.includes(city)?[q0+" "+city,q0]:[q0];
     for(const q of qs){
       try{ const hit=(await photonSearch(q,near)).find(ok); if(hit) return hit; }catch(e){}
       try{ const hit=(await searchPlacesOnline(q,near)).find(ok); await new Promise(r=>setTimeout(r,1100)); if(hit) return hit; }catch(e){} } }
   return null;
+}
+/* Places from a pasted day that were found in the wrong city (Kraków streets looked up in Warsaw, because that's
+   where we were): more than 40 km from the city of their day → look them up again there, or leave them without a spot. */
+async function fixMisplaced(){
+  const bad=plansOf(S.items).filter(p=>{ if(p.lat==null||!p.date||p.type==="flight"||p.type==="stay") return false;
+    if(!(p.addr||/זמן ביקור/.test(p.text||""))) return false; const c=dayCity(p.date); return c&&hav([c.lng,c.lat],[p.lng,p.lat])>40; });
+  let moved=0, cleared=0; if(!bad.length) return {moved,cleared};
+  const out=[], now=Date.now();
+  for(const p of bad){ const c=dayCity(p.date), addr=p.addr||String(p.text||"").split(" · ")[0].match(/[A-Za-zĄ-ż].*\d/)?.[0]||"";
+    let hit=null; try{ hit=await geocodePlace([addr,p.title],{...c,r:35}); }catch(e){}
+    const x={...p,updatedAt:now}; delete x._n; delete x.tripId;
+    if(hit){ x.lat=+hit.lat.toFixed(6); x.lng=+hit.lng.toFixed(6); x.place=nearestPlace(hit.lat,hit.lng,40)?.[0]||hit.city||c.q; moved++; }
+    else { delete x.lat; delete x.lng; x.place=c.q; cleared++; }
+    out.push(x); }
+  await saveRaw(out); return {moved,cleared};
 }
 // Places in the plan that have no spot on the map yet: look them up (by the address saved with them, else the name).
 async function locateMissing(btn){
@@ -1691,12 +1734,15 @@ function pasteRouteSheet(date){
   openSheet(`<h2>מסלול מטקסט</h2><p class="muted" style="margin:0">מדביקים כאן מסלול (למשל מצ׳אט): כל מקום בשורה משלו, ואחריו שורת "הגעה… | זמן ביקור…". האפליקציה מחשבת שעות, מוצאת כל מקום על המפה ובונה את סדר היום.</p>
     <label class="f"><span>הטקסט</span><textarea id="rtx" style="min-height:140px" placeholder="הדבק כאן…"></textarea></label>
     <div class="grid2"><label class="f"><span>יום</span><select id="rday">${days.map(d=>`<option value="${d}" ${d===d0?"selected":""}>${esc(dayLabel(t,d))}</option>`).join("")}</select></label><label class="f"><span>יוצאים בשעה</span><input type="time" id="rstart" value="09:00"></label></div>
+    <label class="f"><span>באיזו עיר המקומות?</span><input type="text" id="rcity" value="${esc(dayCity(d0)?.name||"")}" placeholder="למשל: קרקוב"></label>
     <label class="f"><span>בסוף היום</span><input type="text" id="rend" value="${esc(lastGo(d0))}" placeholder="למשל: נסיעה לוורשה"></label>
     <label class="switch"><input type="checkbox" id="rrep" checked> להחליף את סדר היום הקיים של אותו יום</label>
     <div id="rprev"></div>
     <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="rgo" disabled>הכנס לתוכנית</button><button class="btn ghost" id="rcancel">ביטול</button></div></div>`, root=>{
     const tx=root.querySelector("#rtx"), prev=root.querySelector("#rprev"), go_=root.querySelector("#rgo"), dsel=root.querySelector("#rday"), endI=root.querySelector("#rend");
-    dsel.onchange=()=>{ if(!endI.dataset.touched) endI.value=lastGo(dsel.value); }; endI.oninput=()=>{ endI.dataset.touched=1; };
+    const cityI=root.querySelector("#rcity"); cityI.oninput=()=>{ cityI.dataset.touched=1; };
+    const guessCity=()=>{ if(cityI.dataset.touched) return; const c=dayCity(dsel.value,tx.value.split(/\r?\n/).filter(l=>!/^(?:נסיעה|טיסה|חזרה)\s/.test(l.replace(/^[*•\-–\d.)\s]+/,""))).join(" ")); if(c) cityI.value=c.name; };
+    dsel.onchange=()=>{ if(!endI.dataset.touched) endI.value=lastGo(dsel.value); guessCity(); }; endI.oninput=()=>{ endI.dataset.touched=1; };
     let plan=[];
     const build=()=>{ const st=root.querySelector("#rstart").value||"09:00"; let m=(+st.slice(0,2))*60+(+st.slice(3,5)); const rows=[], fmt=x=>`${String(Math.floor(x/60)%24).padStart(2,"0")}:${String(Math.round(x%60)).padStart(2,"0")}`;
       for(const p of parseRouteText(tx.value)){ m+=p.travel||0; m=Math.round(m/5)*5; rows.push({...p,t:fmt(m)}); m+=p.stay||30; if(p.lunch){ rows.push({lunchRow:true,name:"הפסקת צהריים",t:fmt(m)}); m+=45; } }
@@ -1704,11 +1750,11 @@ function pasteRouteSheet(date){
       return rows; };
     const show=()=>{ plan=build(); const n=plan.filter(p=>!p.lunchRow&&!p.endRow).length; go_.disabled=!n;
       prev.innerHTML=n?`<div class="f"><span>${n} מקומות – כך ייראה היום</span><div class="dyrows">${plan.map(p=>`<div class="dyrow" style="grid-template-columns:46px 1fr"><b>${p.t}</b><span>${esc(p.name)}${p.stay&&!p.lunchRow&&!p.endRow?` <small class="muted">· ${p.stay} דק׳${p.addr?` · ${esc(p.addr)}`:""}</small>`:""}</span></div>`).join("")}</div></div>`:(tx.value.trim()?`<span class="muted">לא זיהיתי מקומות. כל מקום צריך להיות בשורה שמתחילה ב-* או במספר.</span>`:""); };
-    let tm=null; tx.oninput=()=>{ clearTimeout(tm); tm=setTimeout(show,400); }; root.querySelector("#rstart").onchange=show; endI.onchange=show;
+    let tm=null; tx.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>{ show(); guessCity(); },400); }; root.querySelector("#rstart").onchange=show; endI.onchange=show;
     root.querySelector("#rcancel").onclick=closeSheet;
     go_.onclick=async()=>{ plan=build(); const date=dsel.value, rep=root.querySelector("#rrep").checked; go_.disabled=true;
       // Where to look for the places: what's already in the trip around that day, else where you are.
-      const near=geoNear(date);
+      const cl=cityLL(cityI.value), near=cl?{...cl,r:35}:geoNear(date);
       const now=Date.now(), items=[], places=plan.filter(p=>!p.lunchRow&&!p.endRow); let i=0, found=0;
       for(const p of places){ i++; go_.textContent=`מאתר במפה ${i}/${places.length}…`;
         const dup=plansOf(S.items).find(x=>normTxt(x.title)===normTxt(p.name));   // already in the plan: just give it this day and hour
@@ -2451,6 +2497,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [61,"תיקון מיקומים: מקומות מקרקוב שנפלו בטעות בוורשה מתוקנים לבד ועוברים לקרקוב. מסלול מטקסט שואל עכשיו \"באיזו עיר המקומות?\" ומחפש רק שם. מפת התכנון בלי קווי מסלול, ובזמן הטיול נפתחת על היום של היום. כשאתה יושב במקום – ה-GPS נכבה לגמרי וחוזר רק כשהטלפון מרגיש שזזת (צריך להתקין את הגרסה החדשה)."],
   [60,"שתי מפות נפרדות: בתכנון – מפה כחולה רק עם המקומות שתכננת, עם המספר והשם של כל מקום על המפה; ביומן – מפה כתומה רק עם מה שעשינו (תמונות והמסלול). לחיצה על מקום במפת התכנון פותחת כפתורי ניווט ב-Waze ובגוגל מפות."],
   [59,"גרירה חדשה וחלקה: לחיצה ארוכה וגרירה בתוך אותו יום בלבד – שאר המקומות זזים הצידה, והשעות, סדר היום והתזכורות מתעדכנים לבד. כפתור \"הזז\" הוסר. העברה ליום אחר דרך \"עריכה\": היום החדש נפתח ומראה איפה המקום נמצא."],
   [58,"גרירה קלה יותר: לוחצים לחיצה ארוכה (חצי שנייה) על מקום או על שורה בסדר היום – הטלפון רוטט – וגוררים למעלה או למטה. השעות מסתדרות לבד."],

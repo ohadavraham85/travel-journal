@@ -2610,6 +2610,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [70,"כפתור \"קשר תיקייה\" לגוגל דרייב נוסף גם להגדרות הראשיות (גלגל השיניים במסך הבית), לכל טיול."],
   [68,"גרסת המחשב עודכנה: אפשר לפתוח את היומן בדפדפן במחשב עם כל מה שנוסף לאחרונה (ספר המסע, סדר היום, הגרירה ועוד)."],
   [67,"ספר מסע מעוצב במקום ה-PDF הפשוט: בוחרים תמונות (האפליקציה בוחרת לבד את הטובות מכל יום, ואפשר לשנות), תמונת שער, סגנון (קלאסי / מודרני / לילה) וכותרת. בספר: שער בתמונה מלאה, המסע במספרים עם המסלול, פתיחה מיוחדת לכל יום עם תמונה גדולה ומפת היום, עימוד של מגזין, ופסיפס תמונות בסוף. בהגדרות הטיול ← \"ספר מסע מעוצב\"."],
   [66,"מקום ששותף מגוגל מפות מקבל מיקום על המפה גם כשהקישור לא כולל נקודה: לפי השם והכתובת שבקישור, ליד העיר שאתה נמצא בה. קישור גוגל מפות נשמר בפרטי המקום."],
@@ -2675,6 +2676,7 @@ function settingsSheet(){
     openSheet(`<h2>הגדרות</h2>
       <div class="f"><span>גיבוי</span><div class="isum"><span>${when?`גיבוי אחרון: <b>${esc(when)}</b> · ${last.trips} טיולים · ${fmtKm((last.bytes||0)/1048576)} MB`:"עוד לא נשמר גיבוי"}</span><span class="muted">נשמר לבד פעם ביום בתיקייה Documents/TravelJournal, ונשאר גם אם מוחקים את האפליקציה.</span>
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
+      ${NATIVE?`<div class="f"><span>גוגל דרייב</span><div class="isum"><span class="muted">מקשרים לכל טיול תיקייה בדרייב, וכרטיסים, הזמנות ותמונות שבה נכנסים לבד לטיול.</span>${[...S.trips.values()].sort((a,b)=>(b.start||"").localeCompare(a.start||"")).slice(0,4).map(t=>`<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">${esc(t.name||"טיול")}</b>${t.drive?.id?`<span class="muted">מקושרת: ${esc(t.drive.name||"תיקייה")}</span><button type="button" class="btn ghost small" data-sdrv="${esc(t.id)}">החלף</button>`:`<button type="button" class="btn small" data-sdrv="${esc(t.id)}">קשר תיקייה</button>`}</span>`).join("")||`<span class="muted">צור קודם טיול.</span>`}</div></div>`:""}
       <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
       <div class="f"><span>תזכורות</span><label class="switch"><input type="checkbox" id="srem"> <span><b>תזכורות מהתוכנית</b><br><span class="muted">התראה 30 דקות לפני מקום עם שעה, 15 דקות לפני פריט בסדר היום, ו-3 שעות לפני טיסה – גם כשהאפליקציה סגורה.</span></span></label></div>
       <div class="f"><span>"נראה שאתה ב…"</span><div class="isum"><span>לשאול אם להוסיף רגע אחרי עצירה של:</span><span class="dwsel">${[3,5,10].map(m=>`<button type="button" class="chip${(Track.dwellMin||5)===m?" gold":""}" data-dw="${m}">${m} דקות</button>`).join("")}</span><span class="muted">השאלה כוללת את השם המדויק של המקום (מסעדה, אתר, מלון) כשיש כזה עד 100 מטר ממך.</span></div></div>
@@ -2688,6 +2690,7 @@ function settingsSheet(){
       <div class="f"><span>עדכונים</span>
         <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
       <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
+      root.querySelectorAll("[data-sdrv]").forEach(b=>b.onclick=()=>{ const t=S.trips.get(b.dataset.sdrv); closeSheet(); if(t) drivePickSheet(t); });
       root.querySelector("#sclose").onclick=closeSheet;
       const dg=root.querySelector("#sdiag"); dg.onclick=async()=>{ dg.disabled=true; dg.textContent="אוסף…"; try{ await sendDiagnostics(); }catch(e){ console.error(e); toast("לא הצלחתי ליצור את הקובץ"); } dg.disabled=false; dg.textContent="שלח נתוני בדיקה"; };
       const pw=Track.power||"balanced"; root.querySelectorAll('[name="pow"]').forEach(r=>{ r.checked=r.value===pw; r.onchange=async()=>{ try{ await syncTrackState(await nat("Tracker","setPower",{mode:r.value})); toast(r.value==="precise"?"מצב מדויק":r.value==="saver"?"מצב חסכוני מאוד":"מצב מאוזן"); }catch(e){ toast("לא הצלחתי לשנות – צריך את הגרסה החדשה של האפליקציה"); } }; });

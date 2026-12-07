@@ -2230,7 +2230,8 @@ function driveToken(interactive){
     error_callback:e=>rej(Object.assign(new Error("AUTH "+(e?.type||"")),{code:"AUTH_FAILED"})) });
     c.requestAccessToken({prompt:""}); });
 }
-async function driveFetch(tok,url,opt={}){ const r=await fetch(url,{...opt,headers:{Authorization:"Bearer "+tok,...(opt.headers||{})}}); if(!r.ok){ if(r.status===401&&!NATIVE){ webTok=null; try{ localStorage.removeItem("gtok"); }catch(e){} } throw new Error("drive "+r.status); } return r; }
+async function driveFetch(tok,url,opt={}){ const ac=new AbortController(), tm=setTimeout(()=>ac.abort(),opt.body?120e3:60e3);
+  const r=await fetch(url,{...opt,signal:ac.signal,headers:{Authorization:"Bearer "+tok,...(opt.headers||{})}}).finally(()=>clearTimeout(tm)); if(!r.ok){ if(r.status===401&&!NATIVE){ webTok=null; try{ localStorage.removeItem("gtok"); }catch(e){} } throw new Error("drive "+r.status); } return r; }
 async function driveGet(tok,path,type="json"){ const r=await driveFetch(tok,DRIVE+path); return type==="json"?r.json():r.blob(); }
 async function driveUpload(tok,{id,name,parent,mime,body}){
   const meta=id?{}:{name,parents:[parent]}, bnd="tj"+Math.random().toString(36).slice(2);
@@ -2245,7 +2246,7 @@ async function driveFind(tok,parent,name,folder){
    Inside the trip's Drive folder the app keeps its own folder (SYNC_DIR): travel-journal.json with the whole trip
    (every item with its last-change time, deleted ones too) and the photos and files, one Drive file each. Each side
    takes what is newer from the other, item by item, and sends back what it has. */
-const SYNC_DIR="יומן מסעות - סנכרון", SYNC_FILE="travel-journal.json";
+const SYNC_DIR="יומן מסעות - סנכרון", SYNC_FILE="travel-journal.json", MEDIA_FILE="travel-journal-media.json";
 const mimeExt=t=>({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","application/pdf":"pdf"}[t]||"bin");
 async function syncPull(tok,trip,onStep){
   const dir=trip.drive.sync?{id:trip.drive.sync}:await driveFind(tok,trip.drive.id,SYNC_DIR,true); if(!dir) return {dir:null,media:{},merged:0,got:0};
@@ -2259,27 +2260,36 @@ async function syncPull(tok,trip,onStep){
   const rt=snap.trip||{}, cur=S.trips.get(trip.id)||trip;
   if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover"]) if(k in rt) t2[k]=rt[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
   // Photos and files this side doesn't have yet.
-  const media=snap.media||{}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
+  const mf=await driveFind(tok,dir.id,MEDIA_FILE).catch(()=>null), mlist=mf?JSON.parse(await (await driveGet(tok,`/files/${mf.id}?alt=media`,"blob")).text()||"{}"):{};
+  const media={...(snap.media||{}),...(mlist.media||{})}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
   let got=0; const need=[]; for(const a of all){ if(media[a.id]&&!need.some(x=>x.id===a.id)&&!(await Store.getBlob(a.id).catch(()=>null))) need.push(a); }
   for(const a of need){ onStep(`מוריד תמונות ${++got}/${need.length}`);
     try{ const b=await driveGet(tok,`/files/${media[a.id]}?alt=media`,"blob"); await Store.putBlob(a.id,b,a.type||b.type); }catch(e){ got--; } }
-  return {dir:dir.id,file:f.id,media,merged:out.length,got};
+  return {dir:dir.id,file:f.id,mfile:mf?.id,media,merged:out.length,got};
 }
 async function syncPush(tok,trip,pull,onStep){
   const dir=pull.dir||(await driveFind(tok,trip.drive.id,SYNC_DIR,true))?.id||await (async()=>{
     const r=await driveFetch(tok,DRIVE+"/files?supportsAllDrives=true&fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:SYNC_DIR,parents:[trip.drive.id],mimeType:"application/vnd.google-apps.folder"})}); return (await r.json()).id; })();
   const items=await Store.items(trip.id), media={...(await Store.getMeta("drvmedia:"+trip.id).catch(()=>null)||{}),...pull.media};
   const refs=items.filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]).filter((a,i,arr)=>a?.id&&!media[a.id]&&arr.findIndex(b=>b.id===a.id)===i);
-  let sent=0; const max=NATIVE&&navigator.connection?.type==="cellular"?40:400;
-  for(const a of refs.slice(0,max)){ onStep(`מעלה תמונות ${sent+1}/${Math.min(refs.length,max)}`);
-    try{ const b=await Store.getBlob(a.id); if(!b) continue; const r=await driveUpload(tok,{name:`${a.id}.${mimeExt(a.type||b.type)}`,parent:dir,mime:a.type||b.type||"application/octet-stream",body:b.blob}); media[a.id]=r.id; sent++; if(sent%10===0) await Store.putMeta("drvmedia:"+trip.id,media); }catch(e){ console.error("upload",e); } }
-  await Store.putMeta("drvmedia:"+trip.id,media);
+  // The trip itself first (small), so the computer has it right away; then the photos, a few at a time.
   const clean=items.map(i=>{ const c={...i}; delete c.tripId; delete c._n; return c; });
-  const sig=`${clean.length}|${Math.max(0,...clean.map(i=>i.updatedAt||0))}|${Object.keys(media).length}|${trip.updatedAt||0}`, last=await Store.getMeta("drvsig:"+trip.id).catch(()=>null);
-  if(sig!==last||!pull.file){ onStep("שולח עדכונים…");
+  const sig=`${clean.length}|${Math.max(0,...clean.map(i=>i.updatedAt||0))}|${trip.updatedAt||0}|${trip.name}`, last=await Store.getMeta("drvsig:"+trip.id).catch(()=>null);
+  let file=pull.file;
+  if(sig!==last||!file){ onStep("שולח את הטיול…");
     const {drive,...tmeta}=trip; const body=JSON.stringify({app:"travel-journal",v:2,at:Date.now(),trip:tmeta,items:clean,media});
-    await driveUpload(tok,{id:pull.file,name:SYNC_FILE,parent:dir,mime:"application/json",body}); await Store.putMeta("drvsig:"+trip.id,sig); }
-  return {dir,sent,left:Math.max(0,refs.length-max)};
+    file=(await driveUpload(tok,{id:file,name:SYNC_FILE,parent:dir,mime:"application/json",body})).id||file; await Store.putMeta("drvsig:"+trip.id,sig); }
+  let mfile=pull.mfile, mdirty=false;
+  const pushMedia=async()=>{ if(!mdirty) return; mdirty=false; mfile=(await driveUpload(tok,{id:mfile,name:MEDIA_FILE,parent:dir,mime:"application/json",body:JSON.stringify({app:"travel-journal",media})})).id||mfile; };
+  let sent=0; const max=NATIVE&&navigator.connection?.type==="cellular"?40:1000;
+  for(const a of refs.slice(0,max)){
+    if(document.hidden) break;   // left the app: stop here, continue from this photo next time
+    onStep(`מעלה תמונות ${sent+1}/${Math.min(refs.length,max)}`);
+    try{ const b=await Store.getBlob(a.id); if(!b) continue; const r=await driveUpload(tok,{name:`${a.id}.${mimeExt(a.type||b.type)}`,parent:dir,mime:a.type||b.type||"application/octet-stream",body:b.blob});
+      media[a.id]=r.id; sent++; mdirty=true; await Store.putMeta("drvmedia:"+trip.id,media); if(sent%10===0) await pushMedia().catch(()=>{}); }
+    catch(e){ console.error("upload",e); if(!navigator.onLine) break; } }
+  await pushMedia().catch(()=>{});
+  return {dir,sent,left:Math.max(0,refs.length-sent)};
 }
 // The computer: find the trips the phone put in Drive and bring them in.
 async function driveDiscover(btn){
@@ -2371,24 +2381,26 @@ async function syncDrive(trip,{interactive=false,onStep=()=>{}}={}){
   if(touched.size){ await Store.putItems(trip.id,[...touched.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; })); await touchTrip(trip); }
   await Store.putMeta("drive:"+trip.id,seen);
   if(!pull.failed){ const ps=await syncPush(tok,S.trips.get(trip.id)||trip,pull,onStep); res.sent=ps.sent; res.left=ps.left; res.got=pull.got; res.merged+=pull.merged; trip.drive={...trip.drive,sync:ps.dir}; }
-  const t2=S.trips.get(trip.id)||trip; t2.drive={...trip.drive,syncedAt:Date.now()}; await Store.putTrip(t2); S.trips.set(t2.id,t2);
+  const t2=S.trips.get(trip.id)||trip; t2.drive={...trip.drive,syncedAt:Date.now(),pending:!!(res.left||pull.failed)}; await Store.putTrip(t2); S.trips.set(t2.id,t2);
   if(S.itemsFor===trip.id) loadItems();
   return res;
 }
 function driveSummary(r){ const p=[]; if(r.docs) p.push(`${r.docs} מסמכים`); if(r.photos) p.push(`${r.photos} תמונות`); if(r.merged) p.push(`${r.merged} עדכונים`); if(r.got) p.push(`${r.got} תמונות מהמכשיר השני`);
   const up=r.sent?` · הועלו ${r.sent} תמונות${r.left?` (עוד ${r.left} בפעם הבאה)`:""}`:""; return p.length?`מהדרייב: ${p.join(", ")}${up} ✓`:`הדרייב מעודכן${up} ✓`; }
-function driveErr(e){ return e?.code==="NEEDS_CONSENT"?"צריך לאשר גישה לדרייב":/AUTH|sign-in/i.test(e?.message||"")?"ההתחברות לגוגל לא הצליחה. בדוק שהחיבור לגוגל הוגדר (ראה הוראות) ונסה שוב.":/drive 404/.test(e?.message||"")?"התיקייה לא נמצאה – אולי נמחקה או שאין לך גישה":"הסנכרון עם הדרייב נכשל. בדוק את החיבור לאינטרנט."; }
-let driveBusy=false, consentAsked=false;
+function driveErr(e){ return e?.code==="NEEDS_CONSENT"?"צריך לאשר גישה לדרייב":/popup/i.test(e?.message||"")?"הדפדפן חסם את חלון ההתחברות של גוגל. אשר חלונות קופצים לאתר (הסמל בשורת הכתובת) ונסה שוב.":/AUTH|sign-in/i.test(e?.message||"")?`ההתחברות לגוגל לא הצליחה (${String(e?.message||"").replace(/^AUTH\s*/,"").slice(0,50)}). אם רשמת עכשיו את האפליקציה אצל גוגל – זה יכול לקחת עד כמה שעות. נסה שוב.`:/drive 404/.test(e?.message||"")?"התיקייה לא נמצאה – אולי נמחקה או שאין לך גישה":`הסנכרון עם הדרייב נכשל (${String(e?.message||e).slice(0,60)}). בדוק את החיבור ונסה שוב.`; }
+let driveBusy=false, driveBusyAt=0, consentAsked=false;
 async function autoSyncDrive(trip){
+  if(driveBusy&&Date.now()-driveBusyAt>5*60e3) driveBusy=false;   // a sync cut off when the app went to the background
   if(!trip?.drive?.id||!navigator.onLine||driveBusy||document.hidden) return;
-  if(Date.now()-(trip.drive.syncedAt||0)<2*60e3) return;
-  driveBusy=true;
+  if(!trip.drive.pending&&Date.now()-(trip.drive.syncedAt||0)<2*60e3) return;
+  driveBusy=true; driveBusyAt=Date.now();
   try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged||r.got||r.sent)) toast(driveSummary(r),3500); }
   catch(e){ console.error("drive",e);
     if(e?.code==="NEEDS_CONSENT"&&!consentAsked){ consentAsked=true; toastActs("הסנכרון עם המחשב צריך אישור חד-פעמי לדרייב",[["אשר",()=>{ syncDrive(S.trips.get(trip.id)||trip,{interactive:true}).then(r=>r&&toast(driveSummary(r),3500)).catch(err=>toast(driveErr(err),4000)); }]],10000); } }
   finally{ driveBusy=false; }
 }
 setInterval(()=>{ const t=currentTrip(); if(t) autoSyncDrive(S.trips.get(t.id)||t); },60e3);
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) return; const t=currentTrip(); if(t) setTimeout(()=>autoSyncDrive(S.trips.get(t.id)||t),2000); });
 function drivePickSheet(trip){
   openSheet(`<h2>קישור תיקיית דרייב</h2>
     <p class="muted" style="margin:0">בחר את התיקייה בגוגל דרייב שבה שמורים הקבצים של הטיול (כרטיסים, הזמנות, תמונות). האפליקציה לוקחת ממנה קבצים, ושומרת בה את הטיול בתיקייה משלה ("יומן מסעות - סנכרון") כדי שיופיע גם במחשב. את הקבצים שלך היא לא משנה ולא מוחקת.</p>
@@ -2703,6 +2715,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [75,"סנכרון עם המחשב: הטיול עצמו עולה ראשון (כך שהמחשב מקבל אותו מיד), והתמונות אחריו בהדרגה. יציאה מהאפליקציה כבר לא מאפסת – כשחוזרים הסנכרון ממשיך לבד מאיפה שעצר. הודעות שגיאה ברורות יותר במחשב."],
   [73,"הודעה גם כשהטלפון מעלה תמונות לדרייב בסנכרון האוטומטי (\"הועלו X תמונות\")."],
   [71,"סנכרון בין הטלפון למחשב דרך גוגל דרייב: הטלפון מעלה את הטיול והתמונות לתיקייה שקישרת (בתוך תיקייה \"יומן מסעות - סנכרון\"), ובמחשב לוחצים \"הבא טיולים מגוגל דרייב\". שינויים עוברים לשני הכיוונים כל כמה דקות. צריך להתקין את הגרסה החדשה ולאשר פעם אחת גישה לדרייב."],
   [70,"כפתור \"קשר תיקייה\" לגוגל דרייב נוסף גם להגדרות הראשיות (גלגל השיניים במסך הבית), לכל טיול."],

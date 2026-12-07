@@ -2383,7 +2383,7 @@ async function autoSyncDrive(trip){
   if(!trip?.drive?.id||!navigator.onLine||driveBusy||document.hidden) return;
   if(Date.now()-(trip.drive.syncedAt||0)<2*60e3) return;
   driveBusy=true;
-  try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged||r.got)) toast(driveSummary(r),3500); }
+  try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged||r.got||r.sent)) toast(driveSummary(r),3500); }
   catch(e){ console.error("drive",e);
     if(e?.code==="NEEDS_CONSENT"&&!consentAsked){ consentAsked=true; toastActs("הסנכרון עם המחשב צריך אישור חד-פעמי לדרייב",[["אשר",()=>{ syncDrive(S.trips.get(trip.id)||trip,{interactive:true}).then(r=>r&&toast(driveSummary(r),3500)).catch(err=>toast(driveErr(err),4000)); }]],10000); } }
   finally{ driveBusy=false; }
@@ -2703,6 +2703,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [73,"הודעה גם כשהטלפון מעלה תמונות לדרייב בסנכרון האוטומטי (\"הועלו X תמונות\")."],
   [71,"סנכרון בין הטלפון למחשב דרך גוגל דרייב: הטלפון מעלה את הטיול והתמונות לתיקייה שקישרת (בתוך תיקייה \"יומן מסעות - סנכרון\"), ובמחשב לוחצים \"הבא טיולים מגוגל דרייב\". שינויים עוברים לשני הכיוונים כל כמה דקות. צריך להתקין את הגרסה החדשה ולאשר פעם אחת גישה לדרייב."],
   [70,"כפתור \"קשר תיקייה\" לגוגל דרייב נוסף גם להגדרות הראשיות (גלגל השיניים במסך הבית), לכל טיול."],
   [68,"גרסת המחשב עודכנה: אפשר לפתוח את היומן בדפדפן במחשב עם כל מה שנוסף לאחרונה (ספר המסע, סדר היום, הגרירה ועוד)."],

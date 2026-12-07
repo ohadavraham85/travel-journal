@@ -27,7 +27,7 @@ import java.util.Collections;
 @CapacitorPlugin(name = "GoogleAuth")
 public class GoogleAuthPlugin extends Plugin {
 
-    static final String DRIVE_READONLY = "https://www.googleapis.com/auth/drive.readonly";
+    static final String DRIVE_READONLY = "https://www.googleapis.com/auth/drive";   // read and write: the trip syncs with the computer
 
     private ActivityResultLauncher<IntentSenderRequest> consent;
     private PluginCall waiting;

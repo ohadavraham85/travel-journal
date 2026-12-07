@@ -1079,6 +1079,7 @@ function render(){
   app.querySelectorAll("[data-import]").forEach(b=>b.onclick=importSheet);
   app.querySelectorAll("[data-restore]").forEach(b=>b.onclick=restoreSheet);
   app.querySelectorAll("[data-settings]").forEach(b=>b.onclick=settingsSheet);
+  app.querySelectorAll("[data-gdrive]").forEach(b=>b.onclick=()=>driveDiscover(b));
   app.querySelectorAll("[data-whatsnew]").forEach(b=>b.onclick=()=>whatsNewSheet(0));
   refreshPhotoBar();
   nextUp().then(n=>{ const box=$("#nextup"); if(!box||S.view.name!=="home") return; box.innerHTML=nextUpHTML(n); box.querySelectorAll("[data-trip]").forEach(b=>b.onclick=()=>go("trip",b.dataset.trip)); }).catch(()=>{});
@@ -1095,7 +1096,7 @@ function homeHTML(){
   if(!S.ready) return top+`<div class="loading">אוסף את הטיולים…</div></div>`;
   const apkBanner = S.apkUpdate ? `<a class="isum" href="${APK_URL}" style="margin-top:12px;text-decoration:none;color:var(--ink)"><b>${ico("down")} יש גרסה חדשה של האפליקציה</b><span class="muted">העדכון הזה צריך התקנה (פעם אחת). לחץ כדי להוריד, ואז "עדכן". הנתונים נשמרים.</span></a>` : "";
   const verLine=`<button class="verline" data-whatsnew>גרסה 1.${WEB_BUILD||"?"} · מה חדש</button>`;
-  const tools=`<div class="hometools"><button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button>`:""}</div>`;
+  const tools=`<div class="hometools">${NATIVE?"":`<button class="lnk go" data-gdrive>${ico("down")}הבא טיולים מגוגל דרייב</button>`}<button class="lnk" data-import>${ico("down")}ייבוא טיול מקובץ</button>${NATIVE?`<button class="lnk" data-restore>${ico("down")}שחזור מגיבוי</button>`:""}</div>`;
   const feat=upcoming[0];
   const lt=NATIVE&&Track.on?S.trips.get(Track.tripId):null;
   const live = lt ? `<button class="livebar" data-trip="${esc(lt.id)}"><i class="dot"></i><span><b>${Track.running?(Track.still?"מעקב פעיל · חוסך סוללה":"מעקב פעיל"):"המעקב נעצר – לחץ להמשך"}${Track.kmToday>=.1?` · היום ${fmtKm(Track.kmToday)} ק״מ`:""}</b><small>${esc(lt.name)}</small></span>${ico("back")}</button>` : "";
@@ -2214,8 +2215,91 @@ async function exportGpx(t){
    booking number fits, otherwise a new one in the right category); photos with a date → the journal; a trip file
    from the app (trip.json) → its updates merged in. Runs when the trip opens (at most every 15 minutes) and on demand. */
 const DRIVE="https://www.googleapis.com/drive/v3";
-async function driveToken(interactive){ const r=await nat("GoogleAuth","authorize",{interactive}); return r.token; }
-async function driveGet(tok,path,type="json"){ const r=await fetch(DRIVE+path,{headers:{Authorization:"Bearer "+tok}}); if(!r.ok) throw new Error("drive "+r.status); return type==="json"?r.json():r.blob(); }
+/* The computer (a browser) signs in with Google's own sign-in window; the phone with the Android account. The web
+   client id is public (it only says which app is asking) — never a secret. */
+const WEB_CLIENT_ID="853670801399-fcnt33h2gh7jliqsvrdb825k1gg28h9b.apps.googleusercontent.com", DRIVE_SCOPE="https://www.googleapis.com/auth/drive", GSI_URL="https://accounts.google.com/gsi/client";
+let webTok=null; try{ const x=JSON.parse(localStorage.getItem("gtok")||"null"); if(x&&x.exp>Date.now()+60e3) webTok=x; }catch(e){}
+if(!window.Capacitor?.isNativePlatform?.()) setTimeout(()=>loadLib(GSI_URL,"google").catch(()=>{}),1500);   // ready before a click, so Google's window may open
+function driveToken(interactive){
+  if(NATIVE) return nat("GoogleAuth","authorize",{interactive}).then(r=>r.token);
+  if(webTok&&webTok.exp>Date.now()+60e3) return Promise.resolve(webTok.t);
+  if(!interactive||!window.google?.accounts?.oauth2) return Promise.reject(Object.assign(new Error(window.google?"needs consent":"AUTH gsi not loaded"),{code:window.google?"NEEDS_CONSENT":"AUTH_FAILED"}));
+  return new Promise((res,rej)=>{ const c=google.accounts.oauth2.initTokenClient({client_id:WEB_CLIENT_ID,scope:DRIVE_SCOPE,
+    callback:r=>{ if(r.error||!r.access_token) return rej(Object.assign(new Error("AUTH "+(r.error||"")),{code:"AUTH_FAILED"}));
+      webTok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000}; try{ localStorage.setItem("gtok",JSON.stringify(webTok)); }catch(e){} res(webTok.t); },
+    error_callback:e=>rej(Object.assign(new Error("AUTH "+(e?.type||"")),{code:"AUTH_FAILED"})) });
+    c.requestAccessToken({prompt:""}); });
+}
+async function driveFetch(tok,url,opt={}){ const r=await fetch(url,{...opt,headers:{Authorization:"Bearer "+tok,...(opt.headers||{})}}); if(!r.ok){ if(r.status===401&&!NATIVE){ webTok=null; try{ localStorage.removeItem("gtok"); }catch(e){} } throw new Error("drive "+r.status); } return r; }
+async function driveGet(tok,path,type="json"){ const r=await driveFetch(tok,DRIVE+path); return type==="json"?r.json():r.blob(); }
+async function driveUpload(tok,{id,name,parent,mime,body}){
+  const meta=id?{}:{name,parents:[parent]}, bnd="tj"+Math.random().toString(36).slice(2);
+  const blob=new Blob([`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bnd}\r\nContent-Type: ${mime}\r\n\r\n`,body,`\r\n--${bnd}--`]);
+  return (await driveFetch(tok,`https://www.googleapis.com/upload/drive/v3/files${id?"/"+id:""}?uploadType=multipart&fields=id&supportsAllDrives=true`,{method:id?"PATCH":"POST",headers:{"Content-Type":`multipart/related; boundary=${bnd}`},body:blob})).json();
+}
+async function driveFind(tok,parent,name,folder){
+  const q=encodeURIComponent(`'${parent}' in parents and name='${name.replace(/'/g,"\\'")}' and trashed=false${folder?" and mimeType='application/vnd.google-apps.folder'":""}`);
+  return (await driveGet(tok,`/files?q=${q}&fields=files(id,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`)).files?.[0]||null;
+}
+/* ---------- Two-way sync between the phone and the computer ----------
+   Inside the trip's Drive folder the app keeps its own folder (SYNC_DIR): travel-journal.json with the whole trip
+   (every item with its last-change time, deleted ones too) and the photos and files, one Drive file each. Each side
+   takes what is newer from the other, item by item, and sends back what it has. */
+const SYNC_DIR="יומן מסעות - סנכרון", SYNC_FILE="travel-journal.json";
+const mimeExt=t=>({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","application/pdf":"pdf"}[t]||"bin");
+async function syncPull(tok,trip,onStep){
+  const dir=trip.drive.sync?{id:trip.drive.sync}:await driveFind(tok,trip.drive.id,SYNC_DIR,true); if(!dir) return {dir:null,media:{},merged:0,got:0};
+  const f=await driveFind(tok,dir.id,SYNC_FILE).catch(()=>null); if(!f) return {dir:dir.id,media:{},merged:0,got:0};
+  onStep("מקבל עדכונים…");
+  const snap=JSON.parse(await (await driveGet(tok,`/files/${f.id}?alt=media`,"blob")).text()); if(snap?.app!=="travel-journal") return {dir:dir.id,file:f.id,media:{},merged:0,got:0};
+  const local=await Store.items(trip.id), byId=new Map(local.map(i=>[i.id,i])), out=[];
+  for(const it of snap.items||[]){ if(!it?.id) continue; const cur=byId.get(it.id);
+    if(cur&&(cur.updatedAt||0)>=(it.updatedAt||0)) continue; const c={...it}; delete c.tripId; delete c._n; out.push(c); }
+  if(out.length) await Store.putItems(trip.id,out);
+  const rt=snap.trip||{}, cur=S.trips.get(trip.id)||trip;
+  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover"]) if(k in rt) t2[k]=rt[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
+  // Photos and files this side doesn't have yet.
+  const media=snap.media||{}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
+  let got=0; const need=[]; for(const a of all){ if(media[a.id]&&!need.some(x=>x.id===a.id)&&!(await Store.getBlob(a.id).catch(()=>null))) need.push(a); }
+  for(const a of need){ onStep(`מוריד תמונות ${++got}/${need.length}`);
+    try{ const b=await driveGet(tok,`/files/${media[a.id]}?alt=media`,"blob"); await Store.putBlob(a.id,b,a.type||b.type); }catch(e){ got--; } }
+  return {dir:dir.id,file:f.id,media,merged:out.length,got};
+}
+async function syncPush(tok,trip,pull,onStep){
+  const dir=pull.dir||(await driveFind(tok,trip.drive.id,SYNC_DIR,true))?.id||await (async()=>{
+    const r=await driveFetch(tok,DRIVE+"/files?supportsAllDrives=true&fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:SYNC_DIR,parents:[trip.drive.id],mimeType:"application/vnd.google-apps.folder"})}); return (await r.json()).id; })();
+  const items=await Store.items(trip.id), media={...(await Store.getMeta("drvmedia:"+trip.id).catch(()=>null)||{}),...pull.media};
+  const refs=items.filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]).filter((a,i,arr)=>a?.id&&!media[a.id]&&arr.findIndex(b=>b.id===a.id)===i);
+  let sent=0; const max=NATIVE&&navigator.connection?.type==="cellular"?40:400;
+  for(const a of refs.slice(0,max)){ onStep(`מעלה תמונות ${sent+1}/${Math.min(refs.length,max)}`);
+    try{ const b=await Store.getBlob(a.id); if(!b) continue; const r=await driveUpload(tok,{name:`${a.id}.${mimeExt(a.type||b.type)}`,parent:dir,mime:a.type||b.type||"application/octet-stream",body:b.blob}); media[a.id]=r.id; sent++; if(sent%10===0) await Store.putMeta("drvmedia:"+trip.id,media); }catch(e){ console.error("upload",e); } }
+  await Store.putMeta("drvmedia:"+trip.id,media);
+  const clean=items.map(i=>{ const c={...i}; delete c.tripId; delete c._n; return c; });
+  const sig=`${clean.length}|${Math.max(0,...clean.map(i=>i.updatedAt||0))}|${Object.keys(media).length}|${trip.updatedAt||0}`, last=await Store.getMeta("drvsig:"+trip.id).catch(()=>null);
+  if(sig!==last||!pull.file){ onStep("שולח עדכונים…");
+    const {drive,...tmeta}=trip; const body=JSON.stringify({app:"travel-journal",v:2,at:Date.now(),trip:tmeta,items:clean,media});
+    await driveUpload(tok,{id:pull.file,name:SYNC_FILE,parent:dir,mime:"application/json",body}); await Store.putMeta("drvsig:"+trip.id,sig); }
+  return {dir,sent,left:Math.max(0,refs.length-max)};
+}
+// The computer: find the trips the phone put in Drive and bring them in.
+async function driveDiscover(btn){
+  let tok; try{ tok=await driveToken(true); }catch(e){ toast(driveErr(e),5000); return; }
+  const l=btn?.innerHTML; if(btn){ btn.disabled=true; btn.textContent="מחפש טיולים בדרייב…"; }
+  try{ const q=encodeURIComponent(`name='${SYNC_FILE}' and trashed=false`);
+    const r=await driveGet(tok,`/files?q=${q}&fields=files(id,parents)&supportsAllDrives=true&includeItemsFromAllDrives=true`);
+    if(!r.files?.length){ toast("לא מצאתי טיולים בדרייב. בטלפון: הגדרות הטיול ← סנכרן עכשיו, ואז נסה שוב.",6000); return; }
+    let n=0;
+    for(const f of r.files){ const snap=JSON.parse(await (await driveGet(tok,`/files/${f.id}?alt=media`,"blob")).text()); const rt=snap?.trip; if(!rt?.id) continue;
+      const dir=f.parents?.[0], dm=dir?await driveGet(tok,`/files/${dir}?fields=parents&supportsAllDrives=true`):null, tf=dm?.parents?.[0], tfm=tf?await driveGet(tok,`/files/${tf}?fields=id,name&supportsAllDrives=true`):null;
+      if(!tfm) continue;
+      const cur=S.trips.get(rt.id), t={...(cur||{...rt,updatedAt:0,createdAt:rt.createdAt||Date.now()}),drive:{...(cur?.drive||{}),id:tfm.id,name:tfm.name,sync:dir,syncedAt:0}};
+      await Store.putTrip(t); S.trips.set(t.id,t);
+      if(btn) btn.textContent=`מסנכרן: ${rt.name||"טיול"}…`;
+      await syncDrive(t,{onStep:m=>{ if(btn) btn.textContent=`${rt.name||"טיול"}: ${m}`; }}); n++; }
+    toast(n?`הבאתי מהדרייב ${n===1?"טיול אחד":n+" טיולים"} ✓`:"לא הצלחתי לקרוא את הטיולים מהדרייב",4000); render();
+  }catch(e){ console.error(e); toast(driveErr(e),5000); }
+  finally{ if(btn){ btn.disabled=false; btn.innerHTML=l; } }
+}
 const folderIdOf = s => (String(s).match(/folders\/([A-Za-z0-9_-]{10,})/)||String(s).match(/[?&]id=([A-Za-z0-9_-]{10,})/)||String(s).match(/^([A-Za-z0-9_-]{20,})$/)||[])[1]||null;
 const DOC_RULES=[["flight",/flight|boarding|airline|wizz|ryanair|elal|el al|טיס|כרטיס עלי|לואו קוסט|PNR/i],["stay",/hotel|booking|airbnb|hostel|apartment|מלון|לינה|צימר|דירה|אירוח/i],["car",/car|rental|hertz|avis|sixt|europcar|rent|רכב|השכר|דלק/i],["insurance",/insur|ביטוח|פוליס/i],["passport",/passport|visa|דרכון|ויזה|תעודת זהות/i],["ticket",/ticket|tour|museum|entry|reserv|כרטיס|כניסה|סיור|הזמנ|מוזיאון/i]];
 const guessCat = name => (DOC_RULES.find(([,re])=>re.test(name))||["other"])[0];
@@ -2231,7 +2315,7 @@ async function driveList(tok,root){
   while(queue.length&&out.length<500){ const [id,depth]=queue.shift(); let page="";
     do{ const q=encodeURIComponent(`'${id}' in parents and trashed=false`);
       const r=await driveGet(tok,`/files?q=${q}&pageSize=200&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size,imageMediaMetadata(time,location))${page?`&pageToken=${page}`:""}&supportsAllDrives=true&includeItemsFromAllDrives=true`);
-      for(const f of r.files||[]){ if(f.mimeType==="application/vnd.google-apps.folder"){ if(depth<3) queue.push([f.id,depth+1]); } else out.push(f); }
+      for(const f of r.files||[]){ if(f.mimeType==="application/vnd.google-apps.folder"){ if(depth<3&&f.name!==SYNC_DIR) queue.push([f.id,depth+1]); } else out.push(f); }
       page=r.nextPageToken||""; } while(page); }
   return out;
 }
@@ -2240,8 +2324,9 @@ const nameTime = s => { const m=String(s||"").match(/(?:^|\D)(20\d\d)(\d\d)(\d\d
   const d=new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]); return d.getMonth()===m[2]-1&&+m[4]<24?d.getTime():null; };
 const exifTime = s => { const m=String(s||"").match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/); return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]).getTime():null; };
 async function syncDrive(trip,{interactive=false,onStep=()=>{}}={}){
-  if(!NATIVE||!trip.drive?.id) return null;
+  if(!trip.drive?.id) return null;
   const tok=await driveToken(interactive);
+  const pull=await syncPull(tok,trip,onStep).catch(e=>{ console.error("pull",e); return {dir:trip.drive.sync||null,media:{},merged:0,got:0,failed:true}; });
   const seen=(await Store.getMeta("drive:"+trip.id).catch(()=>null))||{};
   const files=await driveList(tok,trip.drive.id), fresh=files.filter(f=>seen[f.id]!==f.modifiedTime);
   const items=(await Store.items(trip.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map(), res={docs:0,photos:0,merged:0,skipped:0};
@@ -2285,20 +2370,28 @@ async function syncDrive(trip,{interactive=false,onStep=()=>{}}={}){
   }
   if(touched.size){ await Store.putItems(trip.id,[...touched.values()].map(x=>{ const c={...x}; delete c.tripId; delete c._n; return c; })); await touchTrip(trip); }
   await Store.putMeta("drive:"+trip.id,seen);
-  await saveTrip({...trip,drive:{...trip.drive,syncedAt:Date.now()}});
+  if(!pull.failed){ const ps=await syncPush(tok,S.trips.get(trip.id)||trip,pull,onStep); res.sent=ps.sent; res.left=ps.left; res.got=pull.got; res.merged+=pull.merged; trip.drive={...trip.drive,sync:ps.dir}; }
+  const t2=S.trips.get(trip.id)||trip; t2.drive={...trip.drive,syncedAt:Date.now()}; await Store.putTrip(t2); S.trips.set(t2.id,t2);
   if(S.itemsFor===trip.id) loadItems();
   return res;
 }
-function driveSummary(r){ const p=[]; if(r.docs) p.push(`${r.docs} מסמכים`); if(r.photos) p.push(`${r.photos} תמונות`); if(r.merged) p.push(`${r.merged} עדכונים לתוכנית`); return p.length?`מהדרייב: ${p.join(", ")} ✓`:"הדרייב מעודכן ✓"; }
+function driveSummary(r){ const p=[]; if(r.docs) p.push(`${r.docs} מסמכים`); if(r.photos) p.push(`${r.photos} תמונות`); if(r.merged) p.push(`${r.merged} עדכונים`); if(r.got) p.push(`${r.got} תמונות מהמכשיר השני`);
+  const up=r.sent?` · הועלו ${r.sent} תמונות${r.left?` (עוד ${r.left} בפעם הבאה)`:""}`:""; return p.length?`מהדרייב: ${p.join(", ")}${up} ✓`:`הדרייב מעודכן${up} ✓`; }
 function driveErr(e){ return e?.code==="NEEDS_CONSENT"?"צריך לאשר גישה לדרייב":/AUTH|sign-in/i.test(e?.message||"")?"ההתחברות לגוגל לא הצליחה. בדוק שהחיבור לגוגל הוגדר (ראה הוראות) ונסה שוב.":/drive 404/.test(e?.message||"")?"התיקייה לא נמצאה – אולי נמחקה או שאין לך גישה":"הסנכרון עם הדרייב נכשל. בדוק את החיבור לאינטרנט."; }
+let driveBusy=false, consentAsked=false;
 async function autoSyncDrive(trip){
-  if(!NATIVE||!trip?.drive?.id||!navigator.onLine) return;
-  if(Date.now()-(trip.drive.syncedAt||0)<15*60e3) return;
-  try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged)) toast(driveSummary(r),3500); }catch(e){ console.error("drive",e); }
+  if(!trip?.drive?.id||!navigator.onLine||driveBusy||document.hidden) return;
+  if(Date.now()-(trip.drive.syncedAt||0)<2*60e3) return;
+  driveBusy=true;
+  try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged||r.got)) toast(driveSummary(r),3500); }
+  catch(e){ console.error("drive",e);
+    if(e?.code==="NEEDS_CONSENT"&&!consentAsked){ consentAsked=true; toastActs("הסנכרון עם המחשב צריך אישור חד-פעמי לדרייב",[["אשר",()=>{ syncDrive(S.trips.get(trip.id)||trip,{interactive:true}).then(r=>r&&toast(driveSummary(r),3500)).catch(err=>toast(driveErr(err),4000)); }]],10000); } }
+  finally{ driveBusy=false; }
 }
+setInterval(()=>{ const t=currentTrip(); if(t) autoSyncDrive(S.trips.get(t.id)||t); },60e3);
 function drivePickSheet(trip){
   openSheet(`<h2>קישור תיקיית דרייב</h2>
-    <p class="muted" style="margin:0">בחר את התיקייה בגוגל דרייב שבה שמורים הקבצים של הטיול (כרטיסים, הזמנות, תמונות). האפליקציה רק קוראת ממנה, ואף פעם לא משנה או מוחקת שם.</p>
+    <p class="muted" style="margin:0">בחר את התיקייה בגוגל דרייב שבה שמורים הקבצים של הטיול (כרטיסים, הזמנות, תמונות). האפליקציה לוקחת ממנה קבצים, ושומרת בה את הטיול בתיקייה משלה ("יומן מסעות - סנכרון") כדי שיופיע גם במחשב. את הקבצים שלך היא לא משנה ולא מוחקת.</p>
     <input type="text" id="dq" placeholder="חיפוש תיקייה לפי שם, או הדבקת קישור לתיקייה">
     <div class="dlist" id="dl"><div class="muted">מתחבר לגוגל…</div></div>
     <div class="sheet-actions"><button class="btn ghost" id="dc">ביטול</button></div>`, async root=>{
@@ -2610,6 +2703,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [71,"סנכרון בין הטלפון למחשב דרך גוגל דרייב: הטלפון מעלה את הטיול והתמונות לתיקייה שקישרת (בתוך תיקייה \"יומן מסעות - סנכרון\"), ובמחשב לוחצים \"הבא טיולים מגוגל דרייב\". שינויים עוברים לשני הכיוונים כל כמה דקות. צריך להתקין את הגרסה החדשה ולאשר פעם אחת גישה לדרייב."],
   [70,"כפתור \"קשר תיקייה\" לגוגל דרייב נוסף גם להגדרות הראשיות (גלגל השיניים במסך הבית), לכל טיול."],
   [68,"גרסת המחשב עודכנה: אפשר לפתוח את היומן בדפדפן במחשב עם כל מה שנוסף לאחרונה (ספר המסע, סדר היום, הגרירה ועוד)."],
   [67,"ספר מסע מעוצב במקום ה-PDF הפשוט: בוחרים תמונות (האפליקציה בוחרת לבד את הטובות מכל יום, ואפשר לשנות), תמונת שער, סגנון (קלאסי / מודרני / לילה) וכותרת. בספר: שער בתמונה מלאה, המסע במספרים עם המסלול, פתיחה מיוחדת לכל יום עם תמונה גדולה ומפת היום, עימוד של מגזין, ופסיפס תמונות בסוף. בהגדרות הטיול ← \"ספר מסע מעוצב\"."],
@@ -3567,7 +3661,7 @@ function tripSheet(trip){
     <div class="grid2"><label class="f"><span>יציאה</span><input type="date" id="ts" value="${esc(t.start||"")}"></label><label class="f"><span>חזרה</span><input type="date" id="te" value="${esc(t.end||"")}"></label></div>
     <label class="f"><span>משפט על הטיול</span><input type="text" id="td" value="${esc(t.desc||"")}"></label>
     <div class="f"><span>תמונת שער</span><div class="thumbs" id="tcov"></div><label class="filebtn">${ico("cam")}בחר תמונה<input type="file" id="tcf" accept="image/*"></label></div>
-    ${trip&&NATIVE?`<div class="f"><span>תיקיית גוגל דרייב</span><div class="isum">${t.drive?.id?`<span>מקושרת: <b>${esc(t.drive.name||"תיקייה")}</b>${t.drive.syncedAt?` · סונכרן ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t.drive.syncedAt))}`:""}</span><span class="muted">קבצים חדשים בתיקייה נכנסים לבד: מסמכים למסמכים, תמונות ליומן, ועדכונים לתוכנית.</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small" id="tdsync">סנכרן עכשיו</button><button type="button" class="btn ghost small" id="tdchg">החלף תיקייה</button><button type="button" class="btn ghost small" id="tdoff">נתק</button></span>`:`<span class="muted">מקשרים תיקייה בדרייב, והאפליקציה לוקחת ממנה את קבצי הטיול ומשלבת כל אחד במקום שלו: כרטיסים והזמנות במסמכים, תמונות ביומן, וקובץ טיול בתוכנית.</span><span><button type="button" class="btn small" id="tdlink">קשר תיקייה</button></span>`}</div></div>`:""}
+    ${trip?`<div class="f"><span>תיקיית גוגל דרייב</span><div class="isum">${t.drive?.id?`<span>מקושרת: <b>${esc(t.drive.name||"תיקייה")}</b>${t.drive.syncedAt?` · סונכרן ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t.drive.syncedAt))}`:""}</span><span class="muted">קבצים חדשים בתיקייה נכנסים לבד: מסמכים למסמכים, תמונות ליומן, ועדכונים לתוכנית.</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small" id="tdsync">סנכרן עכשיו</button><button type="button" class="btn ghost small" id="tdchg">החלף תיקייה</button><button type="button" class="btn ghost small" id="tdoff">נתק</button></span>`:`<span class="muted">מקשרים תיקייה בדרייב, והאפליקציה לוקחת ממנה את קבצי הטיול ומשלבת כל אחד במקום שלו: כרטיסים והזמנות במסמכים, תמונות ביומן, וקובץ טיול בתוכנית.</span><span><button type="button" class="btn small" id="tdlink">קשר תיקייה</button></span>`}</div></div>`:""}
     ${trip&&TILE_PFX==="tj://"?`<div class="f"><span>מפות בלי אינטרנט</span><div class="isum"><span id="tmapst" class="muted">מוריד לטלפון את המפה ותצלומי הלוויין של אזור הטיול, כדי שיוצגו גם בלי קליטה. כדאי ב-Wi-Fi (בערך ${Math.round(Math.min(tripTileList(S.itemsFor===trip.id?S.items:[]).length,3000)*3*25/1024)} MB).</span><span><button type="button" class="btn small" id="tmapdl">${ico("down")}הורד מפות לטיול</button></span></div></div>`:""}
     ${trip?`<div class="f"><span>ייצוא ומזכרת</span><div class="acts" style="margin:0"><button type="button" class="lnk go" id="tbook">${ico("up")}ספר מסע מעוצב</button><button type="button" class="lnk" id="tgpx">${ico("up")}מסלול (GPX)</button><button type="button" class="lnk" id="texp">${ico("up")}קובץ גיבוי (zip)</button></div><small>ספר המסע: בוחרים תמונות וסגנון, ומקבלים ספר מעוצב – שער, המסלול, פתיחה לכל יום ופסיפס בסוף. GPX נפתח בגוגל מפות, Google Earth ואפליקציות ניווט. ה-zip מחזיר את כל הטיול לאפליקציה.</small></div>`:""}
     <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="tsave">${trip?"שמור":"צור טיול"}</button><button class="btn ghost" id="tcancel">ביטול</button></div>${trip?`<button class="btn danger small" id="tdel">מחק טיול</button>`:""}</div>`, root=>{

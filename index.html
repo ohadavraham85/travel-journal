@@ -98,6 +98,17 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sa-top);z-ind
 .newcard::after{display:none}
 .newcard svg{width:34px;height:34px}
 .empty{background:var(--bg2);border-radius:var(--r);padding:26px;text-align:center;color:var(--muted)}
+.lockbar{display:flex;align-items:center;gap:8px;background:var(--bg2);border-radius:12px;padding:10px 14px;margin:0 0 12px;color:var(--muted);font-weight:600;font-size:14px}
+details.more{border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
+details.more>summary{cursor:pointer;font-weight:700;color:var(--accent);padding:8px 0;list-style:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"+ "}
+details.more[open]>summary::before{content:"− "}
+.check .ed{background:none;border:0;color:var(--dim);padding:6px;cursor:pointer;flex:none;line-height:0}
+.check .ed svg{width:18px;height:18px}
+.cgh .ed{background:none;border:0;color:var(--dim);padding:6px;cursor:pointer;line-height:0;margin-inline-start:auto}
+.cgh .ed svg{width:18px;height:18px}
+.mvrow{display:flex;gap:8px;flex-wrap:wrap}
 .empty h3{color:var(--ink);font-weight:700;font-size:1.25rem;margin-bottom:6px}
 .loading{padding:60px 0;text-align:center;color:var(--muted);font-weight:500;font-size:1.05rem}
 
@@ -316,6 +327,7 @@ body.dragmode{user-select:none;-webkit-user-select:none}body.dragmode *{touch-ac
 .check input{appearance:none;-webkit-appearance:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--c);flex:none;display:grid;place-items:center;margin:0;background:#fff}
 .check input:checked{background:var(--c)}
 .check input:checked::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.check .cgrip{width:28px;height:30px}
 .check label{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:500}
 .check.done label{text-decoration:line-through;color:var(--dim)}
 .check .bell{border:0;background:none;color:var(--dim);padding:2px 4px;display:grid}.check .bell svg{width:20px;height:20px}.check .bell.on{color:var(--accent)}
@@ -504,6 +516,7 @@ const ICONS = {
   lock:'<rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 11V8a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/>',
   users:'<circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M2.5 20c.6-3.8 3.2-6 6.5-6s5.9 2.2 6.5 6M16 4.6a3.5 3.5 0 010 6.8M18.5 14.5c1.7.8 2.7 2.8 3 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   map:'<path d="M9 4l-6 2.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>',
+  pen:'<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   up:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   down:'<path d="M12 4v12M6 10l6 6 6-6M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   here:'<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
@@ -1140,13 +1153,13 @@ function renderTrip(){
     <div class="panel" id="panel"></div></div>
    <button class="btn fab" id="fab" hidden></button>`;
   // Tapping an empty spot: close the open card, or show what's there to add to the plan.
-  S.map=new TripMap($("#map"),{onMarker:showPop, onBlank:ll=>{ const box=$("#mpop"); if(box.innerHTML){ box.innerHTML=""; return; } if(ll&&S.canWrite) whatsHerePop(ll); }});
+  S.map=new TripMap($("#map"),{onMarker:showPop, onBlank:ll=>{ const box=$("#mpop"); if(box.innerHTML){ box.innerHTML=""; return; } if(ll&&S.canWrite&&tripPhase(currentTrip())!=="after") whatsHerePop(ll); }});
   if(S.me&&S.map.setMe) S.map.setMe(S.me);
   const ml=$("#mlayer"); if(S.map.setMode){ ml.hidden=false; const lbl=()=>ml.title=mapMode()==="sat"?"עבור למפת רחובות":"עבור לתצלום לוויין"; lbl();
     ml.onclick=()=>{ const m=mapMode()==="sat"?"map":"sat"; S.map.setMode(m); lbl(); toast(m==="sat"?"תצלום לוויין":"מפת רחובות",1400); }; }
   const me=$("#mme"); if(S.map.setMe){ me.hidden=false; startMeWatch(false);
     me.onclick=()=>{ startMeWatch(true); if(S.me) S.map.centerOn(S.me,60000,true); else toast("מחפש את המיקום שלך…"); }; }
-  const mx=$("#mexp"); if(S.canWrite){ mx.hidden=false; mx.onclick=()=>exploreArea(S.map.center?.()||S.me||plansOf(S.items).find(p=>p.lat!=null)); }
+  const mx=$("#mexp"); if(S.canWrite&&tripPhase(currentTrip())!=="after"){ mx.hidden=false; mx.onclick=()=>exploreArea(S.map.center?.()||S.me||plansOf(S.items).find(p=>p.lat!=null)); }
   $("#mfit").onclick=()=>{ S.dayFilter=null; $("#mpop").innerHTML=""; renderTripBody(); fitTrip(true); };
   renderTripHead(); renderTripBody();
 }
@@ -1203,6 +1216,16 @@ async function searchPlacesOnline(q,near){
     const kind=x.type==="hotel"||x.type==="hostel"||x.type==="guest_house"||x.type==="apartment"?"לינה":x.category==="amenity"&&/restaurant|fast_food/.test(x.type)?"מסעדה":x.category==="amenity"&&/cafe|bar|pub/.test(x.type)?"בית קפה":x.type==="museum"?"מוזיאון":x.category==="tourism"||x.category==="historic"?"אטרקציה":x.category==="leisure"?"פארק וטבע":x.category==="shop"?"חנות":"מקום";
     return {name,kind,lat:+(+x.lat).toFixed(6),lng:+(+x.lon).toFixed(6),city:a.city||a.town||a.village||a.municipality||"",addr:[a.road,a.house_number,a.city||a.town||a.village].filter(Boolean).join(" ")}; });
 }
+// Airports by name, code or city (anywhere in the world: a flight's airport is rarely near the rest of the trip).
+async function searchAirports(q){
+  const get=async qq=>{ const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=15&accept-language=he,en&q=${encodeURIComponent(qq)}`); if(!r.ok) throw new Error("search "+r.status); return r.json(); };
+  const isAir=x=>x.category==="aeroway"&&/aerodrome|airport|terminal/.test(x.type)||/airport|נמל תעופה|שדה תעופה|נתב"?ג/i.test(x.name||"");
+  let j=(await get(q)).filter(isAir);
+  if(!j.length&&!/airport|שדה|נמל/i.test(q)) j=(await get(q+" airport")).filter(isAir);
+  const seen=new Set();
+  return j.filter(x=>{ const k=(x.name||"").toLowerCase(); if(seen.has(k)) return false; seen.add(k); return true; }).slice(0,8).map(x=>{ const a=x.address||{};
+    return {name:x.name||String(x.display_name).split(",")[0],kind:"שדה תעופה",air:true,lat:+(+x.lat).toFixed(6),lng:+(+x.lon).toFixed(6),city:a.city||a.town||a.village||a.municipality||a.state||"",addr:[a.city||a.town||a.village,a.country].filter(Boolean).join(", ")}; });
+}
 function showPop(p){
   const box=$("#mpop"); const t=currentTrip(); const c = p.kind==="stop" ? ROUTE_C : PLAN_C;
   const img0 = p.kind==="stop" ? p.photos?.[0] : p.photo; const img=assetSrc(img0);
@@ -1222,7 +1245,7 @@ function renderTripBody(){
   $("#stamps").innerHTML=st.countries.map(c=>`<span class="stamp">${esc(c)}</span>`).join("");
   const mk=mapKind(); $(".mapbox")?.setAttribute("data-kind",mk);
   const kc=$("#mkind"); if(kc){ kc.textContent=mk==="plan"?"מפת התכנון":"מפת היומן"; kc.style.background=mk==="plan"?PLAN_C:ROUTE_C; }
-  const ex=$("#mexp"); if(ex&&S.canWrite) ex.hidden=mk!=="plan";
+  const ex=$("#mexp"); if(ex&&S.canWrite) ex.hidden=mk!=="plan"||tripPhase(t)==="after";
   const dates=[...new Set((mk==="plan"?plansOf(S.items).filter(i=>i.lat!=null):stopsOf(S.items).filter(i=>i.lat!=null).concat(tracksOf(S.items))).map(i=>i.date).filter(Boolean))].sort();
   if(S.itemsLoaded&&S.dayFilter&&!dates.includes(S.dayFilter)) S.dayFilter=null;
   $("#daypills").innerHTML = dates.length>1 ? `<button aria-pressed="${!S.dayFilter}" data-df="">כל הימים</button>`+dates.map(d=>{ const n=t.start?dayDiff(t.start,d)+1:null; return `<button style="--c:${dayColor(t,d)}" aria-pressed="${S.dayFilter===d}" data-df="${d}">${n>0?`יום ${n}`:esc(fmtShort.format(parseD(d)))}</button>`; }).join("") : "";
@@ -1234,14 +1257,14 @@ function renderTripBody(){
   const hasPts=stopPoints().length+planPoints().length+trackList().length>0;
   if(S.itemsLoaded && (!S.fitted || (!S.hadPts && hasPts))){ S.fitted=true; S.hadPts=hasPts; S.map.animateNext=true; fitTrip(false); }
   const cnt={plan:st.places, journal:st.stops, docs:S.items.filter(i=>i.kind==="doc").length, check:S.items.filter(i=>i.kind==="check").length};
-  const tabs=[["plan","תכנון"],["journal","יומן"],["docs","מסמכים"],["check","רשימות"]];
+  const tabs=[["plan","תכנון"],["journal",tripPhase(t)==="before"?"יומן 🔒":"יומן"],["docs","מסמכים"],["check","רשימות"]];
   $("#tabs").innerHTML=tabs.map(([k,l])=>`<button class="tab" role="tab" id="tab-${k}" aria-selected="${S.tab===k}" data-tab="${k}">${l}<span class="n">${cnt[k]||""}</span></button>`).join("");
   $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ S.tab=b.dataset.tab; renderTripBody(); });
   const p=$("#panel");
   if(!S.itemsLoaded){ p.innerHTML=`<div class="loading">טוען…</div>`; return; }
   ({journal:renderJournal, plan:renderPlan, docs:renderDocs, check:renderCheck})[S.tab](p,t);
   const fab=$("#fab"), fl={journal:["רגע לזכור","cam"],plan:["הוסף לתוכנית","plus"],docs:["מסמך חדש","plus"],check:null}[S.tab];
-  fab.hidden=!fl||!S.canWrite; if(fl){ fab.innerHTML=ico(fl[1])+fl[0]; fab.onclick=()=>({journal:()=>stopSheet(null),plan:()=>planSheet(null),docs:()=>docSheet(null)})[S.tab](); }
+  const ph=tripPhase(t); fab.hidden=!fl||!S.canWrite||(S.tab==="journal"&&ph!=="during")||(S.tab==="plan"&&ph==="after"); if(fl){ fab.innerHTML=ico(fl[1])+fl[0]; fab.onclick=()=>({journal:()=>stopSheet(null),plan:()=>planSheet(null),docs:()=>docSheet(null)})[S.tab](); }
 }
 function bindCommon(p){
   p.querySelectorAll("[data-more]").forEach(b=>b.onclick=()=>{ const el=b.previousElementSibling; const o=el.classList.toggle("open"); b.textContent=o?"פחות":"עוד"; });
@@ -1300,13 +1323,14 @@ function statSheet(t,key){
   });
 }
 function renderPlan(p,t){
+  const ph=tripPhase(t), W=S.canWrite&&ph!=="after", lock=S.canWrite&&ph==="after"?`<div class="lockbar">🔒 הטיול הסתיים – התכנון נשמר לצפייה בלבד</div>`:"";
   const plans=plansOf(S.items), days=S.items.filter(i=>i.kind==="day");
-  if(!plans.length && !days.length){ p.innerHTML=`<div class="empty"><h3>מה בתוכנית?</h3>טיסות, לינות, אתרים ומסעדות, לפי ימים. כל מקום עם מיקום מופיע על המפה בצבע של היום שלו.</div>`; return; }
+  if(!plans.length && !days.length){ p.innerHTML=lock+`<div class="empty"><h3>מה בתוכנית?</h3>טיסות, לינות, אתרים ומסעדות, לפי ימים. כל מקום עם מיקום מופיע על המפה בצבע של היום שלו.</div>`; return; }
   const dates=[...new Set([...plans.map(x=>x.date||""),...days.map(d=>d.date)])].sort((a,b)=>(a||"9").localeCompare(b||"9"));
   // Which days are open: during the trip today's day, otherwise all of them; remembered while the trip is open.
   if(S.popenFor!==t.id){ S.popenFor=t.id; S.popen=new Set(dates.includes(todayStr())?[todayStr()]:dates); S.pknown=new Set(dates); }
   for(const d of dates) if(!S.pknown.has(d)){ S.pknown.add(d); S.popen.add(d); }   // a day that just got its first place opens
-  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span>${S.canWrite?`<button class="lnk" data-paste>${ico("plus")}מסלול מטקסט</button>`:""}${S.canWrite&&plans.some(x=>x.lat==null&&x.type!=="flight")?`<button class="lnk go" data-locate>${ico("pin")}מצא מיקום ל-${plans.filter(x=>x.lat==null&&x.type!=="flight").length} מקומות</button>`:""}<button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
+  let html=`<div class="jtools"><span>${dates.length} ימים · ${plans.length} מקומות</span>${W?`<button class="lnk" data-paste>${ico("plus")}מסלול מטקסט</button>`:""}${W&&plans.some(x=>x.lat==null&&x.type!=="flight")?`<button class="lnk go" data-locate>${ico("pin")}מצא מיקום ל-${plans.filter(x=>x.lat==null&&x.type!=="flight").length} מקומות</button>`:""}<button class="lnk" data-pall="open">${ico("chev")}פתח הכל</button><button class="lnk" data-pall="close">כווץ הכל</button></div>`;
   for(const d of dates){
     const list=plans.filter(x=>(x.date||"")===d), info=days.find(x=>x.date===d), c=dayColor(t,d);
     const n=d&&t.start?dayDiff(t.start,d)+1:null, key="d"+d, open=S.open.has(key), isToday=d===todayStr(), dopen=S.popen.has(d);
@@ -1316,15 +1340,15 @@ function renderPlan(p,t){
     const mini=list.length?`<div class="dmini">${list.slice(0,4).map(x=>`${x.done?"✓ ":""}${esc(x.title)}`).join(" · ")}${list.length>4?` ועוד ${list.length-4}`:""}</div>`:"";
     html+=`<section class="day${isToday?" today":""}${dopen?"":" shut"}" id="day-${esc(d)}" style="--c:${c}"><div class="dhead" data-pday="${esc(d)}" role="button" tabindex="0" aria-expanded="${dopen}"><span class="chv">${ico("chev")}</span>${d?`<div class="dn"><b>${n>0?`יום ${n}`:"לפני"}</b><span>${esc(fmtDay.format(parseD(d)))}</span>${isToday?`<span class="todaytag">היום</span>`:""}${prog}</div>`:`<div class="dn"><b>אולי</b><span>עוד בלי תאריך</span></div>`}${stTitle?`<h3>${esc(stTitle)}</h3>`:""}${stSum?`<p>${esc(stSum)}</p>`:""}${mini}</div><div class="dbody">`;
     if(info?.schedule?.length){ html+=`<button class="schedbtn" data-sched="${esc(key)}" aria-expanded="${open}">${ico("chev")}${open?"סגור את סדר היום":"סדר היום שעה אחרי שעה"}</button>${open?`<ol class="sched" data-dayid="${esc(info.id)}">${info.schedule.map((s,i)=>{ const timed=/^\d\d?:\d\d/.test(s.t||""), past=d<todayStr()||(isToday&&timed&&s.t.padStart(5,"0")<hhmm(new Date())), muted=(info.mute||[]).some(m=>m===i||m===schedKey(s));
-        return `<li class="${past?"past":""}" data-i="${i}"><span class="h">${esc(s.t)}</span>${S.canWrite?`<button class="srow" data-srow="${esc(info.id)}:${i}">${esc(s.x)}</button>`:`<span>${esc(s.x)}</span>`}${NATIVE&&S.canWrite&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}${S.canWrite?`<button class="sdel" data-sdel="${esc(info.id)}:${i}" aria-label="מחק שורה">×</button><span class="grip sgrip" aria-label="גרור כדי להזיז">${GRIP}</span>`:""}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}${S.canWrite?`<p class="schednote">לחיצה על שורה: לשנות שעה, להזיז ליום אחר או למחוק.</p><div class="acts" style="margin:0"><button class="lnk" data-sadd="${esc(d)}">${ico("plus")}הוסף לסדר היום</button><button class="lnk" data-dedit="${esc(info.id)}">עריכת היום ומחיקת שורות</button></div>`:""}`:""}`; }
+        return `<li class="${past?"past":""}" data-i="${i}"><span class="h">${esc(s.t)}</span>${W?`<button class="srow" data-srow="${esc(info.id)}:${i}">${esc(s.x)}</button>`:`<span>${esc(s.x)}</span>`}${NATIVE&&W&&timed&&!past?`<button class="sbell${muted?"":" on"}" data-sbell="${esc(info.id)}:${i}" aria-label="${muted?"הפעל תזכורת":"בטל תזכורת"}">${ico("bell")}</button>`:"<span></span>"}${W?`<button class="sdel" data-sdel="${esc(info.id)}:${i}" aria-label="מחק שורה">×</button><span class="grip sgrip" aria-label="גרור כדי להזיז">${GRIP}</span>`:""}</li>`; }).join("")}</ol>${NATIVE&&info.schedule.some(s=>/^\d/.test(s.t||""))?`<p class="schednote">${ico("bell")}תזכורת בטלפון 15 דקות לפני כל שעה. לחיצה על הפעמון מבטלת אותה.</p>`:""}${W?`<p class="schednote">לחיצה על שורה: לשנות שעה, להזיז ליום אחר או למחוק.</p><div class="acts" style="margin:0"><button class="lnk" data-sadd="${esc(d)}">${ico("plus")}הוסף לסדר היום</button><button class="lnk" data-dedit="${esc(info.id)}">עריכת היום ומחיקת שורות</button></div>`:""}`:""}`; }
     list.forEach((x,i)=>{ const tc=TYPE_C[x.type]||TYPE_C.other; const ph=assetSrc(x.photo); const big=i===0&&ph;
-      html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${S.canWrite?`<span class="grip" data-grip aria-label="גרור כדי להזיז">${GRIP}</span>`:""}${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
+      html+=`<article class="place ${ph?(big?"big":""):"noimg"} ${x.done?"done":""}" id="it-${esc(x.id)}" style="--c:${tc}">${W?`<span class="grip" data-grip aria-label="גרור כדי להזיז">${GRIP}</span>`:""}${ph?`<button class="ph" data-lbp="${esc(x.id)}" aria-label="הגדל תמונה"><img src="${esc(ph)}" alt="" loading="lazy"></button>`:""}
        <div class="inf"><div class="tags"><span class="tag t">${ico(x.type||"other")}${esc(PLAN_TYPES[x.type]||"אחר")}</span>${x.time?`<span class="tag">${esc(x.time)}</span>`:""}${x.place?`<span class="tag">${esc(x.place)}</span>`:""}${x.rate?`<span class="tag" style="color:var(--gold)">${ico("star")}${esc(x.rate)}</span>`:""}${x.closed?`<span class="tag warn">סגור ב${esc(x.closed)}</span>`:""}${x.done?`<span class="tag" style="color:var(--green)">✓ היינו</span>`:""}</div>
        <h4>${esc(x.title)}</h4>${x.text?`<p class="clamp">${esc(x.text)}</p>${x.text.length>140?`<button class="more" data-more>עוד</button>`:""}`:""}
-       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${S.canWrite?`${x.done?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-edit="${esc(x.id)}">עריכה</button><button class="lnk del" data-pdel="${esc(x.id)}" aria-label="מחק">מחק</button>`:""}</div></div></article>`; });
+       <div class="acts">${x.lat!=null?`<button class="lnk" data-onmap="${esc(x.id)}">${ico("visit")}על המפה</button>${navLinks(x.lat,x.lng)}`:x.type!=="flight"?`<a class="lnk nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.addr||x.title,x.place].filter(Boolean).join(" "))}" target="_blank" rel="noopener">${ico("map")}נווט בגוגל מפות</a>`:""}${W?`${x.done||ph!=="during"?"":`<button class="lnk go" data-arrive="${esc(x.id)}">${ico("cam")}הגעתי</button>`}<button class="lnk" data-edit="${esc(x.id)}">עריכה</button><button class="lnk del" data-pdel="${esc(x.id)}" aria-label="מחק">מחק</button>`:""}</div></div></article>`; });
     html+=`</div></section>`;
   }
-  p.innerHTML=html; bindCommon(p);
+  p.innerHTML=lock+html; bindCommon(p);
   const setOpen=(sec,on)=>{ sec.classList.toggle("shut",!on); sec.querySelector(".dhead").setAttribute("aria-expanded",on); const d=sec.querySelector(".dhead").dataset.pday; on?S.popen.add(d):S.popen.delete(d); };
   p.querySelectorAll("[data-pday]").forEach(h=>{ const tog=()=>setOpen(h.closest(".day"),h.closest(".day").classList.contains("shut"));
     h.onclick=e=>{ if(e.target.closest("button,a")) return; tog(); }; h.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); tog(); } }; });
@@ -1335,7 +1359,7 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-sadd]").forEach(b=>b.onclick=()=>schedAddSheet(b.dataset.sadd));
   p.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>removeItem(b.dataset.pdel));
   p.querySelectorAll("[data-sdel]").forEach(b=>b.onclick=()=>{ const [id,i]=b.dataset.sdel.split(":"); schedRowDelete(id,+i); });
-  if(S.canWrite){
+  if(W){
     dragSort({root:p,item:"article.place",grip:".place>.grip",group:".dbody",onDrop:(el,order)=>{ const x=S.items.find(i=>i.id===el.id.slice(3)); if(x) planDropped(x.id,x.date||"",order.map(a=>a.id.slice(3))); }});
     dragSort({root:p,item:".sched li",grip:".sgrip",group:".sched",onDrop:(el,order)=>schedDropped(el.closest(".sched").dataset.dayid,order.map(li=>+li.dataset.i))});
   }
@@ -1351,8 +1375,10 @@ function renderPlan(p,t){
   p.querySelectorAll("[data-arrive]").forEach(b=>b.onclick=()=>{ const x=S.items.find(i=>i.id===b.dataset.arrive); const w=visitWhen(x); stopSheet(null,{title:x.title,place:x.place,lat:x.lat,lng:x.lng,date:w.date,time:w.time,fromPlan:x.id}); });
 }
 function renderJournal(p,t){
+  const ph=tripPhase(t);
+  if(ph==="before"){ p.innerHTML=`<div class="empty"><h3>🔒 היומן ייפתח ביום הראשון של הטיול</h3>${t.start?`ב${esc(fmtDay.format(parseD(t.start)))}. `:""}עד אז אפשר לתכנן, לאסוף מסמכים ולהכין רשימות.</div>`; return; }
   const stops=stopsOf(S.items), pbar=NATIVE&&trackTrip()?.id===t.id?`<div class="photobar"></div>`:"";
-  if(!stops.length){ p.innerHTML=pbar+`<div class="empty"><h3>היומן מחכה לרגע הראשון</h3>בכל מקום שעוצרים בו: תמונות, כמה מילים והמיקום. תמונה מהטלפון עם מיקום פעיל ממלאת את המקום והשעה לבד, והמסלול נצבע בזהב על המפה.${S.canWrite?`<div style="margin-top:16px"><button class="btn" id="first">${ico("cam")}רגע ראשון</button></div>`:""}</div>`; const f=$("#first"); if(f) f.onclick=()=>stopSheet(null); if(pbar) refreshPhotoBar(); return; }
+  if(!stops.length){ p.innerHTML=pbar+`<div class="empty"><h3>היומן מחכה לרגע הראשון</h3>בכל מקום שעוצרים בו: תמונות, כמה מילים והמיקום. תמונה מהטלפון עם מיקום פעיל ממלאת את המקום והשעה לבד, והמסלול נצבע בזהב על המפה.${S.canWrite&&ph==="during"?`<div style="margin-top:16px"><button class="btn" id="first">${ico("cam")}רגע ראשון</button></div>`:""}</div>`; const f=$("#first"); if(f) f.onclick=()=>stopSheet(null); if(pbar) refreshPhotoBar(); return; }
   const groups=new Map(); stops.forEach((s,i)=>{ s._n=i+1; const k=s.date||""; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(s); });
   // Which days are open: remembered while the trip is open; at first today's day (or the last one).
   if(S.jopenFor!==t.id){ S.jopenFor=t.id; const ks=[...groups.keys()], td=todayStr(); S.jopen=new Set([groups.has(td)?td:ks[ks.length-1]]); }
@@ -1376,18 +1402,18 @@ function renderJournal(p,t){
         ${s.place&&s.title&&s.place!==s.title?`<div class="tags"><span class="tag">${esc(s.place)}</span></div>`:""}
         ${s.text?`<p class="ttext">${esc(s.text)}</p>`:""}
         ${ph.length?`<div class="tgrid n${Math.min(ph.length,6)}">${ph.map((a,j)=>`<button data-lb="${esc(s.id)}:${j}" class="${j>=6?"x":""}" aria-label="הגדל תמונה"><img src="${esc(assetSrc(a))}" alt="" loading="lazy">${j===5&&ph.length>6?`<span class="moreov" data-jmore="${esc(s.id)}">+${ph.length-6}</span>`:""}</button>`).join("")}</div>`:""}
-        <div class="acts">${s.lat!=null?`<button class="lnk" data-onmap="${esc(s.id)}">${ico("visit")}על המפה</button>${navLinks(s.lat,s.lng)}`:""}${S.canWrite?`<button class="lnk" data-edit="${esc(s.id)}">עריכה</button>`:""}</div></div></article>`;
+        <div class="acts">${s.lat!=null?`<button class="lnk" data-onmap="${esc(s.id)}">${ico("visit")}על המפה</button>${navLinks(s.lat,s.lng)}`:""}${S.canWrite?`<button class="lnk" data-edit="${esc(s.id)}">${ph==="after"?`${ico("cam")}תמונות`:"עריכה"}</button>`:""}</div></div></article>`;
       prev=s;
     }
     html+=`</div></div></section>`;
   }
-  p.innerHTML=pbar+html; bindCommon(p); if(pbar) refreshPhotoBar();
+  p.innerHTML=pbar+(S.canWrite&&ph==="after"?`<div class="lockbar">🔒 הטיול הסתיים – אפשר רק להוסיף ולהסיר תמונות</div>`:"")+html; bindCommon(p); if(pbar) refreshPhotoBar();
   // Open / close a day without redrawing (keeps your place on the page), or all at once.
   const setOpen=(sec,on)=>{ sec.classList.toggle("open",on); sec.querySelector(".th").setAttribute("aria-expanded",on); const d=sec.dataset.day; on?S.jopen.add(d):S.jopen.delete(d); };
   p.querySelectorAll("[data-jday]").forEach(b=>b.onclick=()=>{ const sec=b.closest(".tday"); setOpen(sec,!sec.classList.contains("open")); });
   p.querySelectorAll("[data-jall]").forEach(b=>b.onclick=()=>p.querySelectorAll(".tday").forEach(sec=>setOpen(sec,b.dataset.jall==="open")));
   p.querySelectorAll("[data-jmore]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); b.closest(".tgrid").classList.add("all"); b.remove(); });
-  p.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>stopSheet(S.items.find(i=>i.id===b.dataset.edit)));
+  p.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>stopSheet(S.items.find(i=>i.id===b.dataset.edit),ph==="after"?{photosOnly:true}:{}));
   p.querySelectorAll("[data-lb]").forEach(b=>b.onclick=()=>{ const [id,j]=b.dataset.lb.split(":"); const s=S.items.find(i=>i.id===id); const ph=photosOf(s); lightbox(ph.map(x=>({...x,cap:s.title})),+j); });
 }
 const isAndroid = /Android/i.test(navigator.userAgent);
@@ -1422,14 +1448,51 @@ function renderDocs(p,t){
     return `<a class="file" href="${esc(src)}" ${isAndroid?`download="${esc(f.name||"מסמך.pdf")}"`:`target="_blank" rel="noopener"`}><span class="pdf">PDF</span><span>${esc(f.name||"קובץ")}</span></a>`;
   }
 }
+// A list's order: the order you set (drag or up / down), otherwise the order added.
+const checkSort=items=>{ const by=items.slice().sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)); return by.map((x,i)=>[x,x.ord!=null?x.ord:1e6+i]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]); };
+const checkGroups=t=>{ const items=S.items.filter(i=>i.kind==="check"), hide=t?.hideGrp||[];
+  const base=[["לפני היציאה","#FF5A6E"],["ציוד לארוז","#3FD6CB"]].filter(([g])=>!hide.includes(g)||items.some(i=>(i.group||"ציוד לארוז")===g));
+  return [...base,...[...new Set(items.map(i=>i.group).filter(g=>g&&!base.some(b=>b[0]===g)))].map((g,i)=>[g,DAYC[(i+2)%7]])]; };
+async function checkReorder(list){ const now=Date.now(); await saveRaw(list.map((x,i)=>({...stripLocal(x),ord:i,updatedAt:now}))); }
+function checkSheet(it){
+  const t=currentTrip(), g0=it.group||"ציוד לארוז", groups=checkGroups(t).map(x=>x[0]);
+  openSheet(`<h2>עריכת פריט</h2>
+    <label class="f"><span>שם הפריט</span><input type="text" id="ctext" value="${esc(it.text||"")}"></label>
+    <label class="f"><span>ברשימה</span><select id="cgrp">${groups.map(g=>`<option ${g===g0?"selected":""}>${esc(g)}</option>`).join("")}</select></label>
+    <div class="f"><span>מיקום ברשימה</span><div class="mvrow"><button type="button" class="btn ghost small" id="cup">${ico("up")}למעלה</button><button type="button" class="btn ghost small" id="cdn">${ico("down")}למטה</button></div></div>
+    ${actions(false,"מחק")}`, root=>{
+    const move=async dir=>{ const cur=S.items.find(i=>i.id===it.id); if(!cur) return; const list=checkSort(S.items.filter(i=>i.kind==="check"&&(i.group||"ציוד לארוז")===(cur.group||"ציוד לארוז")));
+      const k=list.findIndex(x=>x.id===it.id), j=k+dir; if(j<0||j>=list.length){ toast(dir<0?"כבר ראשון ברשימה":"כבר אחרון ברשימה",1500); return; }
+      [list[k],list[j]]=[list[j],list[k]]; await checkReorder(list); toast(dir<0?"הוזז למעלה ✓":"הוזז למטה ✓",1200); };
+    root.querySelector("#cup").onclick=()=>move(-1); root.querySelector("#cdn").onclick=()=>move(1);
+    root.querySelector("#scancel").onclick=closeSheet;
+    confirmBtn(root.querySelector("#sdel"),"לחץ שוב למחיקה",async()=>{ await removeItem(it.id); closeSheet(); });
+    root.querySelector("#ssave").onclick=async()=>{ const text=root.querySelector("#ctext").value.trim(), g=root.querySelector("#cgrp").value; if(!text){ toast("כתוב שם לפריט"); return; }
+      const cur=S.items.find(i=>i.id===it.id)||it, data={text,group:g}; if(g!==(cur.group||"ציוד לארוז")) data.ord=null;
+      if(await save(it.id,data,true)){ closeSheet(); toast("נשמר ✓",1200); } };
+  });
+}
+function groupSheet(g){
+  const t=currentTrip();
+  openSheet(`<h2>שם הרשימה</h2><label class="f"><span>שם חדש</span><input type="text" id="gname" value="${esc(g)}"></label>
+    <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="ssave">שמור</button><button class="btn ghost" id="scancel">ביטול</button></div></div>`, root=>{
+    root.querySelector("#scancel").onclick=closeSheet;
+    root.querySelector("#ssave").onclick=async()=>{ const n=root.querySelector("#gname").value.trim(); if(!n||n===g){ closeSheet(); return; }
+      if(checkGroups(t).some(x=>x[0]===n)){ toast("כבר יש רשימה בשם הזה"); return; }
+      const now=Date.now(), list=S.items.filter(i=>i.kind==="check"&&(i.group||"ציוד לארוז")===g);
+      // The two ready-made lists stay hidden once renamed away (and come back if you name one back).
+      const hide=new Set(t.hideGrp||[]); hide.add(g); hide.delete(n); const t2=S.trips.get(t.id)||t; t2.hideGrp=[...hide];
+      await saveRaw(list.map(x=>({...stripLocal(x),group:n,updatedAt:now}))); await saveTrip(t2); closeSheet(); renderTripBody(); toast("שם הרשימה שונה ✓",1500); };
+  });
+}
 function renderCheck(p){
-  const items=S.items.filter(i=>i.kind==="check").sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
-  const base=[["לפני היציאה","#FF5A6E"],["ציוד לארוז","#3FD6CB"]]; const extra=[...new Set(items.map(i=>i.group).filter(g=>g&&!base.some(b=>b[0]===g)))].map((g,i)=>[g,DAYC[(i+2)%7]]);
+  const t=currentTrip(), items=checkSort(S.items.filter(i=>i.kind==="check"));
+  const groups=checkGroups(t);
   let html="";
-  for(const [g,c] of [...base,...extra]){
+  for(const [g,c] of groups){
     const list=items.filter(i=>(i.group||"ציוד לארוז")===g), done=list.filter(i=>i.done).length, pct=list.length?done/list.length:0, C=2*Math.PI*24;
-    html+=`<section class="cgrp" style="--c:${c}"><div class="cgh"><svg class="ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" stroke="#ffffff14"/><circle cx="28" cy="28" r="24" stroke="${c}" stroke-dasharray="${(C*pct).toFixed(1)} ${C.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 28 28)"/><text x="28" y="28">${done}/${list.length}</text></svg><h3>${esc(g)}</h3></div>
-      ${list.map(i=>`<div class="check ${i.done?"done":""}"><input type="checkbox" id="ck-${esc(i.id)}" data-ck="${esc(i.id)}" ${i.done?"checked":""} ${S.canWrite?"":"disabled"}><label for="ck-${esc(i.id)}">${esc(i.text)}${i.remAt&&!i.done?`<small class="remtag">${ico("bell")}${esc(remText(i.remAt))}</small>`:""}</label>${S.canWrite&&NATIVE&&!i.done?`<button class="bell${i.remAt?" on":""}" data-rem="${esc(i.id)}" aria-label="תזכורת">${ico("bell")}</button>`:""}${S.canWrite?`<button class="x" data-del="${esc(i.id)}" aria-label="מחק">×</button>`:""}</div>`).join("")}
+    html+=`<section class="cgrp" style="--c:${c}"><div class="cgh"><svg class="ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" stroke="#ffffff14"/><circle cx="28" cy="28" r="24" stroke="${c}" stroke-dasharray="${(C*pct).toFixed(1)} ${C.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 28 28)"/><text x="28" y="28">${done}/${list.length}</text></svg><h3>${esc(g)}</h3>${S.canWrite?`<button class="ed" data-gren="${esc(g)}" aria-label="שינוי שם הרשימה">${ico("pen")}</button>`:""}</div>
+      ${list.map(i=>`<div class="check ${i.done?"done":""}" data-cid="${esc(i.id)}"><input type="checkbox" id="ck-${esc(i.id)}" data-ck="${esc(i.id)}" ${i.done?"checked":""} ${S.canWrite?"":"disabled"}><label for="ck-${esc(i.id)}">${esc(i.text)}${i.remAt&&!i.done?`<small class="remtag">${ico("bell")}${esc(remText(i.remAt))}</small>`:""}</label>${S.canWrite&&NATIVE&&!i.done?`<button class="bell${i.remAt?" on":""}" data-rem="${esc(i.id)}" aria-label="תזכורת">${ico("bell")}</button>`:""}${S.canWrite?`<button class="ed" data-ced="${esc(i.id)}" aria-label="עריכה">${ico("pen")}</button><button class="x" data-del="${esc(i.id)}" aria-label="מחק">×</button><span class="grip cgrip" aria-label="גרור כדי להזיז">${GRIP}</span>`:""}</div>`).join("")}
       ${S.canWrite?`<form class="addrow" data-group="${esc(g)}"><input type="text" placeholder="הוסף פריט…" aria-label="פריט חדש"><button class="btn small">הוסף</button></form>`:""}</section>`;
   }
   if(S.canWrite) html+=`<form class="addrow" id="newgrp" style="margin-top:20px"><input type="text" placeholder="קבוצה חדשה, למשל: לקנות שם" aria-label="קבוצה חדשה"><button class="btn ghost small">${ico("plus")}קבוצה</button></form>`;
@@ -1437,7 +1500,10 @@ function renderCheck(p){
   p.querySelectorAll("[data-ck]").forEach(c=>c.onchange=()=>save(c.dataset.ck,{done:c.checked},true));
   p.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>removeItem(b.dataset.del));
   p.querySelectorAll("[data-rem]").forEach(b=>b.onclick=()=>remSheet(S.items.find(i=>i.id===b.dataset.rem)));
-  p.querySelectorAll("form.addrow[data-group]").forEach(f=>f.onsubmit=e=>{ e.preventDefault(); const inp=f.querySelector("input"); const v=inp.value.trim(); if(!v) return; inp.value=""; save(null,{kind:"check",text:v,group:f.dataset.group,done:false}); });
+  p.querySelectorAll("form.addrow[data-group]").forEach(f=>f.onsubmit=e=>{ e.preventDefault(); const inp=f.querySelector("input"); const v=inp.value.trim(); if(!v) return; inp.value=""; const same=S.items.filter(i=>i.kind==="check"&&(i.group||"ציוד לארוז")===f.dataset.group&&i.ord!=null); save(null,{kind:"check",text:v,group:f.dataset.group,done:false,...(same.length?{ord:Math.max(...same.map(i=>i.ord))+1}:{})}); });
+  p.querySelectorAll("[data-ced]").forEach(b=>b.onclick=()=>{ const it=S.items.find(i=>i.id===b.dataset.ced); if(it) checkSheet(it); });
+  p.querySelectorAll("[data-gren]").forEach(b=>b.onclick=()=>groupSheet(b.dataset.gren));
+  if(S.canWrite) dragSort({root:p,item:".check",grip:".cgrip",group:".cgrp",onDrop:(el,order)=>checkReorder(order.map(x=>S.items.find(i=>i.id===x.dataset.cid)).filter(Boolean))});
   const ng=p.querySelector("#newgrp"); if(ng) ng.onsubmit=e=>{ e.preventDefault(); const g=ng.querySelector("input").value.trim(); if(!g) return;
     // A group exists once it has an item; ask for the first one right away.
     const first=prompt(`הפריט הראשון בקבוצה "${g}":`); if(first&&first.trim()) save(null,{kind:"check",text:first.trim(),group:g,done:false}); };
@@ -1894,8 +1960,11 @@ function moveSheet(x){
     root.querySelector("#mup").onclick=()=>swap(k-1); root.querySelector("#mdn").onclick=()=>swap(k+1);
   });
 }
-async function touchTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); if(NATIVE) rescheduleSoon(); }
-async function saveTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); S.trips.set(t.id,t); }
+async function touchTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); if(NATIVE) rescheduleSoon(); syncSoon(t.id); }
+// Where the trip stands today: before it starts (no journal yet), during, or after it ended (by its last date or
+// by "סיום הטיול", whichever comes first) — then the plan is read-only and the journal only takes photos.
+function tripPhase(t){ const d=todayStr(); if(!t) return "during"; if(t.ended||(t.end&&d>t.end)) return "after"; if(t.start&&d<t.start) return "before"; return "during"; }
+async function saveTrip(t){ t.updatedAt=Date.now(); await Store.putTrip(t); S.trips.set(t.id,t); syncSoon(t.id); }
 async function deleteTrip(trip){
   const items=await Store.items(trip.id);
   await Store.delBlobs([...items.flatMap(refsOf),...refsOf(trip)].map(a=>a.id));
@@ -2240,7 +2309,7 @@ async function driveGet(tok,path,type="json"){ const r=await driveFetch(tok,DRIV
 async function driveUpload(tok,{id,name,parent,mime,body}){
   const meta=id?{}:{name,parents:[parent]}, bnd="tj"+Math.random().toString(36).slice(2);
   const blob=new Blob([`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bnd}\r\nContent-Type: ${mime}\r\n\r\n`,body,`\r\n--${bnd}--`]);
-  return (await driveFetch(tok,`https://www.googleapis.com/upload/drive/v3/files${id?"/"+id:""}?uploadType=multipart&fields=id&supportsAllDrives=true`,{method:id?"PATCH":"POST",headers:{"Content-Type":`multipart/related; boundary=${bnd}`},body:blob})).json();
+  return (await driveFetch(tok,`https://www.googleapis.com/upload/drive/v3/files${id?"/"+id:""}?uploadType=multipart&fields=id,modifiedTime&supportsAllDrives=true`,{method:id?"PATCH":"POST",headers:{"Content-Type":`multipart/related; boundary=${bnd}`},body:blob})).json();
 }
 async function driveFind(tok,parent,name,folder){
   const q=encodeURIComponent(`'${parent}' in parents and name='${name.replace(/'/g,"\\'")}' and trashed=false${folder?" and mimeType='application/vnd.google-apps.folder'":""}`);
@@ -2255,14 +2324,14 @@ const mimeExt=t=>({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","app
 async function syncPull(tok,trip,onStep){
   const dir=trip.drive.sync?{id:trip.drive.sync}:await driveFind(tok,trip.drive.id,SYNC_DIR,true); if(!dir) return {dir:null,media:{},merged:0,got:0};
   const f=await driveFind(tok,dir.id,SYNC_FILE).catch(()=>null); if(!f) return {dir:dir.id,media:{},merged:0,got:0};
-  onStep("מקבל עדכונים…");
+  onStep("מקבל עדכונים…"); await Store.putMeta("drvmt:"+trip.id,f.modifiedTime).catch(()=>{});
   const snap=JSON.parse(await (await driveGet(tok,`/files/${f.id}?alt=media`,"blob")).text()); if(snap?.app!=="travel-journal") return {dir:dir.id,file:f.id,media:{},merged:0,got:0};
   const local=await Store.items(trip.id), byId=new Map(local.map(i=>[i.id,i])), out=[];
   for(const it of snap.items||[]){ if(!it?.id) continue; const cur=byId.get(it.id);
     if(cur&&(cur.updatedAt||0)>=(it.updatedAt||0)) continue; const c={...it}; delete c.tripId; delete c._n; out.push(c); }
   if(out.length) await Store.putItems(trip.id,out);
   const rt=snap.trip||{}, cur=S.trips.get(trip.id)||trip;
-  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover","ended"]) if(k in rt) t2[k]=rt[k]; else if(k==="ended") delete t2[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
+  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover","ended","hideGrp"]) if(k in rt) t2[k]=rt[k]; else if(k==="ended"||k==="hideGrp") delete t2[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
   // Photos and files this side doesn't have yet.
   const mf=await driveFind(tok,dir.id,MEDIA_FILE).catch(()=>null), mlist=mf?JSON.parse(await (await driveGet(tok,`/files/${mf.id}?alt=media`,"blob")).text()||"{}"):{};
   const media={...(snap.media||{}),...(mlist.media||{})}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
@@ -2298,7 +2367,8 @@ async function syncPush(tok,trip,pull,onStep){
   let file=pull.file;
   if(sig!==last||!file){ onStep("שולח את הטיול…");
     const {drive,...tmeta}=trip; const body=JSON.stringify({app:"travel-journal",v:2,at:Date.now(),trip:tmeta,items:clean,media});
-    file=(await driveUpload(tok,{id:file,name:SYNC_FILE,parent:dir,mime:"application/json",body})).id||file; await Store.putMeta("drvsig:"+trip.id,sig); }
+    const up=await driveUpload(tok,{id:file,name:SYNC_FILE,parent:dir,mime:"application/json",body}); file=up.id||file; await Store.putMeta("drvsig:"+trip.id,sig);
+    if(up.modifiedTime) await Store.putMeta("drvmt:"+trip.id,up.modifiedTime).catch(()=>{}); }
   let mfile=pull.mfile, mdirty=false;
   const pushMedia=async()=>{ if(!mdirty) return; mdirty=false; mfile=(await driveUpload(tok,{id:mfile,name:MEDIA_FILE,parent:dir,mime:"application/json",body:JSON.stringify({app:"travel-journal",media})})).id||mfile; };
   let sent=0; const max=NATIVE&&navigator.connection?.type==="cellular"?40:1000;
@@ -2353,12 +2423,13 @@ async function driveList(tok,root){
 const nameTime = s => { const m=String(s||"").match(/(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)/); if(!m) return null;
   const d=new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]); return d.getMonth()===m[2]-1&&+m[4]<24?d.getTime():null; };
 const exifTime = s => { const m=String(s||"").match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/); return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]).getTime():null; };
-async function syncDrive(trip,{interactive=false,onStep=()=>{}}={}){
+async function syncDrive(trip,{interactive=false,quick=false,onStep=()=>{}}={}){
   if(!trip.drive?.id) return null;
   const tok=await driveToken(interactive);
   const pull=await syncPull(tok,trip,onStep).catch(e=>{ console.error("pull",e); return {dir:trip.drive.sync||null,media:{},merged:0,got:0,failed:true}; });
   const seen=(await Store.getMeta("drive:"+trip.id).catch(()=>null))||{};
-  const files=await driveList(tok,trip.drive.id), fresh=files.filter(f=>seen[f.id]!==f.modifiedTime);
+  // A quick sync (a change here, or one noticed on the other device) only swaps the trip; the folder's own files every few minutes.
+  const files=quick?[]:await driveList(tok,trip.drive.id), fresh=files.filter(f=>seen[f.id]!==f.modifiedTime);
   const items=(await Store.items(trip.id)).filter(i=>!i.deleted), now=Date.now(), touched=new Map(), res={docs:0,photos:0,merged:0,skipped:0};
   const docs=items.filter(i=>i.kind==="doc"), have=new Set(items.flatMap(i=>[...(i.files||[]),...(i.photos||[])]).map(a=>a.driveId).filter(Boolean));
   let k=0;
@@ -2409,18 +2480,33 @@ function driveSummary(r){ const p=[]; if(r.docs) p.push(`${r.docs} מסמכים`
   const up=r.sent?` · הועלו ${r.sent} תמונות${r.left?` (עוד ${r.left} בפעם הבאה)`:""}`:""; return p.length?`מהדרייב: ${p.join(", ")}${up} ✓`:`הדרייב מעודכן${up} ✓`; }
 function driveErr(e){ return e?.code==="NEEDS_CONSENT"?"צריך לאשר גישה לדרייב":/popup/i.test(e?.message||"")?"הדפדפן חסם את חלון ההתחברות של גוגל. אשר חלונות קופצים לאתר (הסמל בשורת הכתובת) ונסה שוב.":/AUTH|sign-in/i.test(e?.message||"")?`ההתחברות לגוגל לא הצליחה (${String(e?.message||"").replace(/^AUTH\s*/,"").slice(0,50)}). אם רשמת עכשיו את האפליקציה אצל גוגל – זה יכול לקחת עד כמה שעות. נסה שוב.`:/drive 404/.test(e?.message||"")?"התיקייה לא נמצאה – אולי נמחקה או שאין לך גישה":`הסנכרון עם הדרייב נכשל (${String(e?.message||e).slice(0,60)}). בדוק את החיבור ונסה שוב.`; }
 let driveBusy=false, driveBusyAt=0, consentAsked=false;
-async function autoSyncDrive(trip){
+async function autoSyncDrive(trip,{quick=false}={}){
   if(driveBusy&&Date.now()-driveBusyAt>5*60e3) driveBusy=false;   // a sync cut off when the app went to the background
-  if(!trip?.drive?.id||!navigator.onLine||driveBusy||document.hidden) return;
-  if(!trip.drive.pending&&Date.now()-(trip.drive.syncedAt||0)<2*60e3) return;
+  if(!trip?.drive?.id||!navigator.onLine||document.hidden) return;
+  if(driveBusy){ if(quick) syncAgain=trip.id; return; }
+  if(!quick&&!trip.drive.pending&&Date.now()-(trip.drive.fullAt||0)<3*60e3) return;
   driveBusy=true; driveBusyAt=Date.now();
-  try{ const r=await syncDrive(trip); if(r&&(r.docs||r.photos||r.merged||r.got||r.sent)) toast(driveSummary(r),3500); }
+  try{ const r=await syncDrive(trip,{quick}); if(!quick){ const t2=S.trips.get(trip.id); if(t2?.drive){ t2.drive.fullAt=Date.now(); await Store.putTrip(t2); } }
+    if(r&&(r.docs||r.photos||r.got)) toast(driveSummary(r),3500); else if(r?.merged&&S.itemsFor===trip.id) toast(`עודכן מהמכשיר השני (${r.merged}) ✓`,2200); }
   catch(e){ console.error("drive",e);
     if(e?.code==="NEEDS_CONSENT"&&!consentAsked){ consentAsked=true; toastActs("הסנכרון עם המחשב צריך אישור חד-פעמי לדרייב",[["אשר",()=>{ syncDrive(S.trips.get(trip.id)||trip,{interactive:true}).then(r=>r&&toast(driveSummary(r),3500)).catch(err=>toast(driveErr(err),4000)); }]],10000); } }
-  finally{ driveBusy=false; }
+  finally{ driveBusy=false; if(syncAgain){ const id=syncAgain; syncAgain=null; syncSoon(id,1500); } }
 }
+// Live sync between the phone and the computer: a change here goes up a few seconds later, and a change made on the
+// other device is noticed within ~20 seconds (a tiny check of the shared file's version) and comes in by itself.
+let syncAgain=null, syncTimer=null;
+let lastQuick=0;
+function syncSoon(id,delay=4000){ const t=S.trips.get(id); if(!t?.drive?.id) return; clearTimeout(syncTimer);
+  // At most about four times a minute (the tracker adds points all the time; the trip goes up together).
+  delay=Math.max(delay,15e3-(Date.now()-lastQuick)); syncTimer=setTimeout(()=>{ lastQuick=Date.now(); autoSyncDrive(S.trips.get(id)||t,{quick:true}); },delay); }
+async function remoteChanged(trip){
+  if(!trip?.drive?.sync||driveBusy||!navigator.onLine||document.hidden) return false;
+  try{ const tok=await driveToken(false), f=await driveFind(tok,trip.drive.sync,SYNC_FILE); if(!f) return false;
+    const last=await Store.getMeta("drvmt:"+trip.id).catch(()=>null); return f.modifiedTime!==last; }catch(e){ return false; }
+}
+setInterval(async()=>{ const t=currentTrip(); if(!t) return; const tr=S.trips.get(t.id)||t; if(await remoteChanged(tr)) autoSyncDrive(tr,{quick:true}); },15e3);
 setInterval(()=>{ const t=currentTrip(); if(t) autoSyncDrive(S.trips.get(t.id)||t); },60e3);
-document.addEventListener("visibilitychange",()=>{ if(document.hidden) return; const t=currentTrip(); if(t) setTimeout(()=>autoSyncDrive(S.trips.get(t.id)||t),2000); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) return; const t=currentTrip(); if(t) setTimeout(()=>autoSyncDrive(S.trips.get(t.id)||t,{quick:true}),1500); });
 function drivePickSheet(trip){
   openSheet(`<h2>קישור תיקיית דרייב</h2>
     <p class="muted" style="margin:0">בחר את התיקייה בגוגל דרייב שבה שמורים הקבצים של הטיול (כרטיסים, הזמנות, תמונות). האפליקציה לוקחת ממנה קבצים, ושומרת בה את הטיול בתיקייה משלה ("יומן מסעות - סנכרון") כדי שיופיע גם במחשב. את הקבצים שלך היא לא משנה ולא מוחקת.</p>
@@ -2735,6 +2821,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [83,"חלון העריכה פשוט יותר (השאר תחת \"עוד פרטים\"). בטיסה מחפשים שדה תעופה והוא נכנס ל\"מקום\". ברשימות אפשר להזיז פריט ולשנות שם של פריט ורשימה. סנכרון חי בין המחשב לטלפון. היומן נפתח רק בתאריך הטיול, ואחרי שהטיול נגמר התכנון נעול וביומן אפשר רק להוסיף ולהסיר תמונות."],
   [81,"במחשב התמונות לא נשמרות בכלל: כל תמונה מוצגת ישר מהדרייב כשהיא על המסך."],
   [78,"במחשב: התמונות לא יורדות כולן מהדרייב. כל תמונה יורדת רק כשהיא מופיעה על המסך (ונשמרת לפעם הבאה), כך שהטיול נפתח מהר ולא ממלא את המחשב."],
   [77,"בהגדרות הטיול: מה יש בדרייב – הטיול עצמו מעודכן או לא, וכמה תמונות עלו מתוך כמה. כשהכל כבר בדרייב, הכפתור כתוב \"הכל בדרייב ✓\" ואין מה לסנכרן. חדש: \"סיימתי את הטיול\" – המעקב לא יידלק יותר לבד בגלל טיול שנגמר (ואפשר להחזיר אותו לפעיל)."],
@@ -3558,7 +3645,7 @@ function hereNow(){
 }
 function geoErr(e){ return e?.code===1 ? "אין הרשאת מיקום. אשר גישה למיקום בהגדרות הדפדפן ונסה שוב." : e?.code==="nogeo" ? "המכשיר לא תומך במיקום." : e?.code===3 ? "לא התקבל מיקום בזמן. נסה שוב, רצוי בשטח פתוח." : "לא הצלחתי לקבל מיקום. בדוק שה-GPS דלוק."; }
 function mountLocation(root,init,state){
-  sheetMap=new TripMap(root.querySelector("#pmap"),{onMove:c=>{ if(c){ state.lat=+c.lat.toFixed(6); state.lng=+c.lng.toFixed(6); state.onChange&&state.onChange(); root.querySelector("#pcoord").textContent=`${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`; if(!state.silent) root.querySelector("#pnone").checked=false; } }});
+  sheetMap=new TripMap(root.querySelector("#pmap"),{onMove:c=>{ if(c&&!state.frozen?.()){ state.lat=+c.lat.toFixed(6); state.lng=+c.lng.toFixed(6); state.onChange&&state.onChange(); root.querySelector("#pcoord").textContent=`${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`; if(!state.silent) root.querySelector("#pnone").checked=false; } }});
   sheetMap.setData(stopsOf(S.items).filter(s=>s.lat!=null), plansOf(S.items).filter(s=>s.lat!=null), currentTrip(), tracksOf(S.items));
   const ref = init.lat!=null ? {lng:init.lng,lat:init.lat} : (()=>{ const l=stopsOf(S.items).filter(s=>s.lat!=null).pop()||plansOf(S.items).find(s=>s.lat!=null); return l?{lng:l.lng,lat:l.lat}:null; })();
   state.silent=true; if(ref) sheetMap.centerOn(ref, init.lat!=null?60000:700, false); else sheetMap.fit([],{animate:false}); setTimeout(()=>{ state.silent=false; },300);
@@ -3589,6 +3676,7 @@ function mountMove(root,item){ const b=root.querySelector("#smovego"); if(!b) re
     closeSheet(); toast(`${item.photos.length} תמונות הועברו אל ${tg.title||"העצירה"} ✓`); }; }
 const stripRef=a=>{ const c={...a}; delete c.url; return c; };
 function stopSheet(item,preset={}){
+  if(item&&(preset.photosOnly||tripPhase(currentTrip())==="after")) return stopPhotosSheet(item);
   const it=item||preset, isNew=!item, photos=[...(item?.photos||[])], pending=[], loc={};
   openSheet(`<h2>${isNew?"רגע לזכור":"עריכת עצירה"}</h2>
     <div class="f"><span>תמונות</span><div class="thumbs" id="thumbs"></div>
@@ -3625,30 +3713,66 @@ function stopSheet(item,preset={}){
       if(id){ closeSheet(); toast(isNew?"נוסף ליומן ✓":"נשמר ✓"); if(preset.fromPlan){ S.tab="journal"; renderTripBody(); } } else { b.disabled=false; b.textContent="שמור"; } };
   });
 }
+// After the trip: a stop's photos only (add / remove); its words, place and time stay as they were.
+function stopPhotosSheet(item){
+  const photos=[...(item.photos||[])], pending=[];
+  openSheet(`<h2>${esc(item.title||item.place||"עצירה")}</h2><p class="muted" style="margin:0">הטיול הסתיים – אפשר להוסיף ולהסיר תמונות.</p>
+    <div class="f"><span>תמונות</span><div class="thumbs" id="thumbs"></div><label class="filebtn">${ico("cam")}הוסף תמונות<input type="file" id="pfiles" accept="image/*" multiple></label></div>
+    ${actions(true)}`, root=>{
+    const draw=()=>{ root.querySelector("#thumbs").innerHTML=[...photos.map((a,i)=>`<div class="thumb"><img src="${esc(assetSrc(a))}" alt="" loading="lazy"><button type="button" data-rm="o${i}" aria-label="הסר">×</button></div>`),...pending.map((p,i)=>`<div class="thumb"><img src="${p.url}" alt=""><button type="button" data-rm="p${i}" aria-label="הסר">×</button></div>`)].join("");
+      root.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ const k=b.dataset.rm; if(k[0]==="o") photos.splice(+k.slice(1),1); else { URL.revokeObjectURL(pending[+k.slice(1)].url); pending.splice(+k.slice(1),1); } draw(); }); };
+    draw();
+    const fi=root.querySelector("#pfiles"); fi.onchange=()=>{ [...fi.files].forEach(f=>pending.push({file:f,url:URL.createObjectURL(f)})); fi.value=""; draw(); };
+    root.querySelector("#scancel").onclick=closeSheet;
+    root.querySelector("#ssave").onclick=async e=>{ const b=e.currentTarget; b.disabled=true;
+      try{ for(let i=0;i<pending.length;i++){ b.textContent=`שומר תמונה ${i+1}/${pending.length}…`; photos.push(await storeFile(pending[i].file,2000)); } }
+      catch(err){ b.disabled=false; b.textContent="שמור"; writeError(err); return; }
+      if(await save(item.id,{photos:photos.map(refOut),edited:true},true)){ closeSheet(); toast("התמונות נשמרו ✓"); } else { b.disabled=false; b.textContent="שמור"; } };
+  });
+}
 function planSheet(item,preset={}){
   const it=item||preset, loc={}, t=currentTrip(), cur=it.type||"visit"; let photo=it.photo||null, newPhoto=null;
+  // Only what you actually fill: type, the place (search), what, day and hour. All the rest under "עוד פרטים".
+  const extra=!!(it.text||it.rate||it.closed||it.photo);
   openSheet(`<h2>${item?"עריכה":"מה בתוכנית?"}</h2>
-    <div class="f"><span>${item?"להחליף את המקום? חפש מקום אחר":"חיפוש מקום"}</span><input type="search" id="psq" placeholder="למשל: מלון בריסטול קרקוב" enterkeyhint="search"><div class="srlist" id="psr"></div></div>
     <div class="f"><span>סוג</span><div class="typegrid">${Object.entries(PLAN_TYPES).map(([k,v])=>`<label style="--c:${TYPE_C[k]}"><input type="radio" name="ptype" value="${k}" ${cur===k?"checked":""}><span>${ico(k)}${v}</span></label>`).join("")}</div></div>
+    <div class="f"><span id="psql">${item?"להחליף את המקום? חפש מקום אחר":"חיפוש מקום"}</span><input type="search" id="psq" placeholder="למשל: מלון בריסטול קרקוב" enterkeyhint="search"><div class="srlist" id="psr"></div></div>
+    <label class="f"><span>מקום</span><input type="text" id="pplace" value="${esc(it.place||"")}" placeholder="עיר, אזור או שדה תעופה"></label>
     <label class="f"><span>מה</span><input type="text" id="ptitle" value="${esc(it.title||"")}" placeholder="למשל: מחנה מיידנק"></label><div class="pois" id="ppoi"></div>
     <div class="grid2"><label class="f"><span>יום</span><input type="date" id="pdate" value="${esc(it.date||t?.start||"")}"></label><label class="f"><span>שעה</span><input type="time" id="ptime" value="${esc(it.time||"")}"></label></div>${item&&it.time?shiftBox("pshf"):""}
-    <label class="f"><span>עיר / אזור</span><input type="text" id="pplace" value="${esc(it.place||"")}"></label>
+    ${item?`<label class="switch"><input type="checkbox" id="pdone" ${it.done?"checked":""}> היינו כאן</label>`:""}
+    <details class="more" id="pmore" ${extra?"open":""}><summary>עוד פרטים</summary>
     <label class="f"><span>על המקום</span><textarea id="ptext">${esc(it.text||"")}</textarea></label>
     <div class="grid2"><label class="f"><span>דירוג</span><input type="text" id="prate" value="${esc(it.rate||"")}" placeholder="4.7"></label><label class="f"><span>סגור ביום</span><input type="text" id="pclosed" value="${esc(it.closed||"")}" placeholder="שני"></label></div>
     <div class="f"><span>תמונה</span><div class="thumbs" id="pph"></div><label class="filebtn">${ico("cam")}בחר תמונה<input type="file" id="pphf" accept="image/*"></label></div>
     ${locationField(it)}
-    ${item?`<label class="switch"><input type="checkbox" id="pdone" ${it.done?"checked":""}> היינו כאן</label>`:""}
+    </details>
     ${actions(!item,"מחק")}`, root=>{
+    // The map sits folded under "עוד פרטים": while folded it has no size, so it must not move the chosen spot.
+    const more=root.querySelector("#pmore"); if(it.lat!=null){ loc.lat=it.lat; loc.lng=it.lng; } loc.frozen=()=>!more.open;
     mountLocation(root,it,loc);
-    const pick=pl=>{ root.querySelector("#ptitle").value=pl.name; if(pl.city||!root.querySelector("#pplace").value) root.querySelector("#pplace").value=pl.city||nearestPlace(pl.lat,pl.lng,40)?.[0]||"";
-      const ty=typeOfKind(pl.kind), r=root.querySelector(`input[name=ptype][value="${ty}"]`); if(r) r.checked=true;
+    const place0=loc.place; loc.place=ll=>{ if(more.open) return place0(ll); loc.lat=ll.lat; loc.lng=ll.lng; root.querySelector("#pnone").checked=false; loc.onChange&&loc.onChange(); };
+    more.ontoggle=()=>{ if(!more.open) return; requestAnimationFrame(()=>setTimeout(()=>{ try{ sheetMap?.resize?.(); }catch(e){} if(loc.lat!=null){ sheetMap.centerOn({lat:loc.lat,lng:loc.lng},60000,false); } },60)); };
+    const isFlight=()=>root.querySelector("input[name=ptype]:checked")?.value==="flight";
+    const ti=root.querySelector("#ptitle"); let autoTitle=null;
+    // A flight: the airport is the place; "what" fills itself (from home on the first half of the trip, to it later).
+    const flightTitle=pl=>{ const city=pl.city||nearestPlace(pl.lat,pl.lng,60)?.[0]||pl.name, il=pl.lat>29&&pl.lat<33.5&&pl.lng>34&&pl.lng<36,
+        d=root.querySelector("#pdate").value, mid=t?.start&&t?.end?dayDiff(t.start,d||t.start)<=dayDiff(t.start,t.end)/2:true;
+      const c=hebCity(city); return (il?(mid?"טיסה מ":"טיסה ל"):(mid?"טיסה ל":"טיסה מ"))+(/^[A-Za-z]/.test(c)?"-":"")+c; };
+    const pick=pl=>{
+      if(isFlight()||pl.air){ const r=root.querySelector(`input[name=ptype][value="flight"]`); if(r) r.checked=true;
+        root.querySelector("#pplace").value=pl.name; if(!ti.value.trim()||ti.value===autoTitle||ti.value===pl.name||/^טיסה/.test(ti.value)){ autoTitle=flightTitle(pl); ti.value=autoTitle; } }
+      else { ti.value=pl.name; if(pl.city||!root.querySelector("#pplace").value) root.querySelector("#pplace").value=pl.city||nearestPlace(pl.lat,pl.lng,40)?.[0]||"";
+        const ty=typeOfKind(pl.kind), r=root.querySelector(`input[name=ptype][value="${ty}"]`); if(r) r.checked=true; }
       loc.place({lat:pl.lat,lng:pl.lng}); root.querySelector("#psr").innerHTML=""; toast(`נבחר: ${pl.name}`,1600); };
-    const sug=mountPlaceSuggest(root.querySelector("#ppoi"),()=>root.querySelector("#pnone").checked?null:loc,pl=>{ pick({...pl,city:""}); });
+    const sug=mountPlaceSuggest(root.querySelector("#ppoi"),()=>isFlight()||root.querySelector("#pnone").checked?null:loc,pl=>{ pick({...pl,city:""}); });
     loc.onChange=()=>sug.refresh(); sug.refresh();
     const sq=root.querySelector("#psq"), sr=root.querySelector("#psr"); let st=null;
+    const setMode=()=>{ const fl=isFlight(); root.querySelector("#psql").textContent=fl?"חיפוש שדה תעופה":item?"להחליף את המקום? חפש מקום אחר":"חיפוש מקום"; sq.placeholder=fl?"למשל: נתב״ג, Kilimanjaro":"למשל: מלון בריסטול קרקוב"; ti.placeholder=fl?"למשל: טיסה לטנזניה":"למשל: מחנה מיידנק"; if(fl) root.querySelector("#ppoi").innerHTML=""; else sug.refresh(); };
+    root.querySelectorAll("input[name=ptype]").forEach(r=>r.onchange=()=>{ setMode(); if(sq.value.trim().length>=2) runSearch(); }); setMode();
     const runSearch=async()=>{ const q=sq.value.trim(); if(q.length<2){ sr.innerHTML=""; return; } sr.innerHTML=`<span class="muted">מחפש…</span>`;
       const near=loc.lat!=null?{lat:loc.lat,lng:loc.lng}:(()=>{ const x=plansOf(S.items).find(p=>p.lat!=null); return x?{lat:x.lat,lng:x.lng}:null; })();
-      try{ const list=await searchPlacesOnline(q,near); if(sq.value.trim()!==q) return;
+      try{ const list=isFlight()?await searchAirports(q):await searchPlacesOnline(q,near); if(sq.value.trim()!==q) return;
         sr.innerHTML=list.length?list.map((p,i)=>`<button type="button" class="sres" data-i="${i}"><b>${esc(p.name)}</b><small>${esc(p.kind)}${p.addr?` · ${esc(p.addr)}`:""}</small></button>`).join(""):`<span class="muted">לא נמצא. נסה שם אחר, או בחר על המפה למטה.</span>`;
         sr.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>pick(list[+b.dataset.i])); }
       catch(e){ sr.innerHTML=`<span class="muted">החיפוש צריך חיבור לאינטרנט.</span>`; } };

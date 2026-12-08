@@ -950,6 +950,7 @@ async function loadItems(){
   S.items=list; S.itemsLoaded=true;
   if(!S.visiting){ S.visiting=true; autoVisit(id).then(n=>{ S.visiting=false; if(n&&S.itemsFor===id){ toast(n===1?"סימנתי מקום אחד מהתוכנית כ\"היינו\" ✓":`סימנתי ${n} מקומות מהתוכנית כ"היינו" ✓`); loadItems(); } }).catch(()=>{ S.visiting=false; }); }
   if(S.view.name==="trip") renderTripBody();
+  if(!S.dayfix&&S.canWrite&&plansOf(list).filter(p=>DAY_HEAD.test(p.title||"")).length>=2){ S.dayfix=true; fixDayCards().then(n=>{ if(n) toast(`סידרתי את המסלול לפי ימים: ${n} ימים קיבלו כותרת ותיאור בתאריך שלהם ✓`,5000); }).catch(e=>console.error(e)).finally(()=>{ S.dayfix=false; }); }
   if(!S.geofix){ S.geofix=true; Store.getMeta("geofix1:"+id).then(async done=>{ if(done||S.itemsFor!==id||!navigator.onLine) return; const r=await fixMisplaced(); await Store.putMeta("geofix1:"+id,1);
     if(r.moved||r.cleared) toast(`תיקנתי מקומות שהיו בעיר הלא נכונה: ${r.moved} הועברו למקום הנכון${r.cleared?`, ${r.cleared} בלי מיקום (אפשר "מצא מיקום")`:""} ✓`,5000); }).catch(()=>{}).finally(()=>{ S.geofix=false; }); }
 }
@@ -1637,7 +1638,7 @@ async function planDropped(id,date,order){
   if(date===(x.date||"")){ const slots=list.filter(p=>t2m(p.time)!=null).map(p=>p.time.padStart(5,"0")).sort(); let k=0;
     for(const p of list) if(t2m(p.time)!=null) times.set(p.id,slots[k++]); }
   else for(const p of list) if(t2m(p.time)!=null&&p.id!==id) times.set(p.id,p.time);
-  if(!times.has(id)&&(t2m(x.time)!=null||date!==(x.date||""))){        // between the neighbours' hours
+  if(!times.has(id)){        // between the neighbours' hours (a card without an hour gets one, or it would fall back to the end)
     const i=order.indexOf(id), prev=[...order.slice(0,i)].reverse().map(k=>times.get(k)).find(Boolean), next=order.slice(i+1).map(k=>times.get(k)).find(Boolean);
     const a=t2m(prev), b=t2m(next), m=a!=null&&b!=null?Math.round((a+b)/10)*5:a!=null?a+60:b!=null?Math.max(b-60,0):t2m(x.time);
     if(m!=null) times.set(id,m2t(m)); }
@@ -1712,6 +1713,40 @@ function titleWithout(title,name){
 }
 /* ---------- An itinerary pasted as text (e.g. from a chatbot) becomes a day: places on the map + an hour-by-hour schedule ----------
    Understands lines like "* Name (Street 4)" followed by "* הגעה …: כ-9 דקות הליכה | זמן ביקור: 45–60 דקות". */
+// A whole trip pasted day by day ("יום 1 – טיסה לזנזיבר: …", "יום 2 – …"): each day's title and summary, by day number.
+const DAY_HEAD=/^(?:[*•#\-–\s]|\*\*)*יום\s*(\d{1,2})\s*(?:\*\*)?\s*[–—\-:.,)]\s*/;
+function parseDaysText(txt){
+  const out=[]; let cur=null;
+  for(const raw of String(txt||"").split(/\r?\n/)){ const l=raw.trim(); if(!l) continue; const m=l.match(DAY_HEAD);
+    if(m){ const rest=l.slice(m[0].length).replace(/\*\*/g,"").trim(), k=rest.search(/[:：]/);
+      cur={n:+m[1],title:(k>0?rest.slice(0,k):rest).trim(),summary:(k>0?rest.slice(k+1):"").trim()}; out.push(cur); }
+    else if(cur) cur.summary=(cur.summary?cur.summary+" ":"")+l.replace(/^[*•\-–]\s*/,""); }
+  return out.length>=2?out:[];
+}
+function dayDate(t,n){ const days=tripDays(t); return days[n-1]||null; }
+// Write those days into the plan: the day's own title and summary (no copy of the same text as a card).
+function daysToItems(t,days,now){
+  const out=[];
+  for(const d of days){ const date=dayDate(t,d.n); if(!date) continue;
+    const cur=S.items.find(i=>i.kind==="day"&&i.date===date), c=cur?{...cur}:{id:"d_"+date,kind:"day",date,schedule:[],createdAt:now}; delete c._n; delete c.tripId;
+    out.push({...c,title:d.title,summary:d.summary,updatedAt:now}); }
+  return out;
+}
+/* Repair: a trip pasted day by day used to become one card per day, all on the first day with made-up hours.
+   Those cards become the days' own titles and summaries, on their right dates. */
+async function fixDayCards(){
+  const t=currentTrip(); if(!t?.start) return 0;
+  const cards=plansOf(S.items).filter(p=>DAY_HEAD.test(p.title||"")); if(cards.length<2) return 0;
+  const days=parseDaysText(cards.map(p=>[p.title,p.text].filter(Boolean).join(" ")).join("\n")); if(days.length<2) return 0;
+  const now=Date.now(), out=daysToItems(t,days,now), gone=new Set(cards.map(p=>p.id)), dates=new Set(out.map(x=>x.date));
+  // The day the paste landed on: its made-up schedule lines go, and its summary if it was made of those cards.
+  for(const day of S.items.filter(i=>i.kind==="day"&&(i.schedule||[]).some(r=>DAY_HEAD.test(r.x||"")))){
+    const have=out.find(x=>x.date===day.date), base=have||(()=>{ const c={...day}; delete c._n; delete c.tripId; return c; })();
+    base.schedule=(day.schedule||[]).filter(r=>!DAY_HEAD.test(r.x||"")); base.mute=[];
+    if(!have){ if(/יום\s*\d+\s*[–\-]/.test(base.summary||"")) base.summary=""; base.updatedAt=now; out.push(base); } }
+  for(const id of gone){ const p=S.items.find(i=>i.id===id); out.push({id,kind:"plan",createdAt:p.createdAt,updatedAt:now,deleted:true}); }
+  await saveRaw(out); return dates.size;
+}
 function parseRouteText(txt){
   const lines=String(txt||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), out=[];
   const num=x=>parseFloat(String(x).replace(",","."));
@@ -1809,7 +1844,7 @@ const PTYPE_GUESS=n=>/פארק|גן |טיילת|נהר/.test(n)?"nature":/מסע
 function pasteRouteSheet(date){
   const t=currentTrip(), days=tripDays(t), d0=days.includes(date)?date:(days.includes(todayStr())?todayStr():days[0]);
   const dayOf=d=>S.items.find(i=>i.kind==="day"&&i.date===d), lastGo=d=>{ const sch=dayOf(d)?.schedule||[], l=sch[sch.length-1]; return l&&/^נסיעה|^טיסה/.test(l.x)?l.x:""; };
-  openSheet(`<h2>מסלול מטקסט</h2><p class="muted" style="margin:0">מדביקים כאן מסלול (למשל מצ׳אט): כל מקום בשורה משלו, ואחריו שורת "הגעה… | זמן ביקור…". האפליקציה מחשבת שעות, מוצאת כל מקום על המפה ובונה את סדר היום.</p>
+  openSheet(`<h2>מסלול מטקסט</h2><p class="muted" style="margin:0">מדביקים כאן מסלול (למשל מצ׳אט). טיול שלם לפי ימים ("יום 1 – …", "יום 2 – …"): כל יום נכנס לתאריך שלו. מסלול של יום אחד: כל מקום בשורה משלו, ואחריו שורת "הגעה… | זמן ביקור…", והאפליקציה מחשבת שעות ומוצאת כל מקום על המפה.</p>
     <label class="f"><span>הטקסט</span><textarea id="rtx" style="min-height:140px" placeholder="הדבק כאן…"></textarea></label>
     <div class="grid2"><label class="f"><span>יום</span><select id="rday">${days.map(d=>`<option value="${d}" ${d===d0?"selected":""}>${esc(dayLabel(t,d))}</option>`).join("")}</select></label><label class="f"><span>יוצאים בשעה</span><input type="time" id="rstart" value="09:00"></label></div>
     <label class="f"><span>באיזו עיר המקומות?</span><input type="text" id="rcity" value="${esc(dayCity(d0)?.name||"")}" placeholder="למשל: קרקוב"></label>
@@ -1826,11 +1861,16 @@ function pasteRouteSheet(date){
       for(const p of parseRouteText(tx.value)){ m+=p.travel||0; m=Math.round(m/5)*5; rows.push({...p,t:fmt(m)}); m+=p.stay||30; if(p.lunch){ rows.push({lunchRow:true,name:"הפסקת צהריים",t:fmt(m)}); m+=45; } }
       if(endI.value.trim()) rows.push({endRow:true,name:endI.value.trim(),t:fmt(Math.round(m/5)*5)});
       return rows; };
-    const show=()=>{ plan=build(); const n=plan.filter(p=>!p.lunchRow&&!p.endRow).length; go_.disabled=!n;
+    const multi=()=>parseDaysText(tx.value);
+    const show=()=>{ const md=multi(); if(md.length){ go_.disabled=false; go_.textContent=`הכנס ${md.length} ימים לתוכנית`;
+        prev.innerHTML=`<div class="f"><span>זיהיתי ${md.length} ימים – כל יום יקבל כותרת ותיאור בתאריך שלו</span><div class="dyrows">${md.map(d=>{ const dt=dayDate(t,d.n); return `<div class="dyrow" style="grid-template-columns:70px 1fr"><b>יום ${d.n}</b><span>${esc(d.title)}${dt?` <small class="muted">· ${esc(fmtShort.format(parseD(dt)))}</small>`:` <small class="muted">· אחרי סוף הטיול – לא ייכנס</small>`}</span></div>`; }).join("")}</div></div>`; return; }
+      go_.textContent="הכנס לתוכנית"; plan=build(); const n=plan.filter(p=>!p.lunchRow&&!p.endRow).length; go_.disabled=!n;
       prev.innerHTML=n?`<div class="f"><span>${n} מקומות – כך ייראה היום</span><div class="dyrows">${plan.map(p=>`<div class="dyrow" style="grid-template-columns:46px 1fr"><b>${p.t}</b><span>${esc(p.name)}${p.stay&&!p.lunchRow&&!p.endRow?` <small class="muted">· ${p.stay} דק׳${p.addr?` · ${esc(p.addr)}`:""}</small>`:""}</span></div>`).join("")}</div></div>`:(tx.value.trim()?`<span class="muted">לא זיהיתי מקומות. כל מקום צריך להיות בשורה שמתחילה ב-* או במספר.</span>`:""); };
     let tm=null; tx.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>{ show(); guessCity(); },400); }; root.querySelector("#rstart").onchange=show; endI.onchange=show;
     root.querySelector("#rcancel").onclick=closeSheet;
-    go_.onclick=async()=>{ plan=build(); const date=dsel.value, rep=root.querySelector("#rrep").checked; go_.disabled=true;
+    go_.onclick=async()=>{ const md=multi();
+      if(md.length){ go_.disabled=true; const out=daysToItems(t,md,Date.now()); await saveRaw(out); closeSheet(); out.forEach(x=>S.popen?.add(x.date)); renderTripBody(); toast(`${out.length} ימים נכנסו לתוכנית, כל אחד בתאריך שלו ✓`,3500); return; }
+      plan=build(); const date=dsel.value, rep=root.querySelector("#rrep").checked; go_.disabled=true;
       // Where to look for the places: what's already in the trip around that day, else where you are.
       const cl=cityLL(cityI.value), near=cl?{...cl,r:35}:geoNear(date);
       const now=Date.now(), items=[], places=plan.filter(p=>!p.lunchRow&&!p.endRow); let i=0, found=0;
@@ -2821,6 +2861,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [85,"כרטיס בלי שעה (למשל טיסה) זז באמת כשגוררים אותו, ומקבל שעה לפי המקום החדש. מסלול שהודבק לפי ימים (\"יום 1 – …\") נכנס לכל יום בתאריך שלו כותרת ותיאור, בלי כרטיסים כפולים. מה שכבר הודבק כך סודר לבד."],
   [84,"חלון העריכה פשוט יותר (השאר תחת \"עוד פרטים\"). בטיסה מחפשים שדה תעופה והוא נכנס ל\"מקום\". ברשימות אפשר להזיז פריט ולשנות שם של פריט ורשימה. סנכרון חי בין המחשב לטלפון. היומן נפתח רק בתאריך הטיול, ואחרי שהטיול נגמר התכנון נעול וביומן אפשר רק להוסיף ולהסיר תמונות."],
   [81,"במחשב התמונות לא נשמרות בכלל: כל תמונה מוצגת ישר מהדרייב כשהיא על המסך."],
   [78,"במחשב: התמונות לא יורדות כולן מהדרייב. כל תמונה יורדת רק כשהיא מופיעה על המסך (ונשמרת לפעם הבאה), כך שהטיול נפתח מהר ולא ממלא את המחשב."],

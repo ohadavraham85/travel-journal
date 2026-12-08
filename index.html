@@ -2258,7 +2258,7 @@ async function syncPull(tok,trip,onStep){
     if(cur&&(cur.updatedAt||0)>=(it.updatedAt||0)) continue; const c={...it}; delete c.tripId; delete c._n; out.push(c); }
   if(out.length) await Store.putItems(trip.id,out);
   const rt=snap.trip||{}, cur=S.trips.get(trip.id)||trip;
-  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover"]) if(k in rt) t2[k]=rt[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
+  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover","ended"]) if(k in rt) t2[k]=rt[k]; else if(k==="ended") delete t2[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
   // Photos and files this side doesn't have yet.
   const mf=await driveFind(tok,dir.id,MEDIA_FILE).catch(()=>null), mlist=mf?JSON.parse(await (await driveGet(tok,`/files/${mf.id}?alt=media`,"blob")).text()||"{}"):{};
   const media={...(snap.media||{}),...(mlist.media||{})}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
@@ -2267,14 +2267,29 @@ async function syncPull(tok,trip,onStep){
     try{ const b=await driveGet(tok,`/files/${media[a.id]}?alt=media`,"blob"); await Store.putBlob(a.id,b,a.type||b.type); }catch(e){ got--; } }
   return {dir:dir.id,file:f.id,mfile:mf?.id,media,merged:out.length,got};
 }
+const tripSig=(trip,items)=>`${items.length}|${Math.max(0,...items.map(i=>i.updatedAt||0))}|${trip.updatedAt||0}|${trip.name}|${trip.ended||""}`;
+const tripRefs=(trip,items)=>items.filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]).filter((a,i,arr)=>a?.id&&arr.findIndex(b=>b.id===a.id)===i);
+// What of this trip is in Drive now: the trip itself (up to date or not) and how many of its photos and files.
+async function driveStatus(trip){
+  const items=await Store.items(trip.id), media=await Store.getMeta("drvmedia:"+trip.id).catch(()=>null)||{}, refs=tripRefs(trip,items);
+  const sig=await Store.getMeta("drvsig:"+trip.id).catch(()=>null);
+  const up=refs.filter(a=>media[a.id]).length;
+  return {tripUp:!!sig&&sig===tripSig(trip,items),total:refs.length,up,done:!!sig&&sig===tripSig(trip,items)&&up===refs.length,at:trip.drive?.syncedAt||0};
+}
+function driveStatusHTML(st){
+  const ok=x=>`<b style="color:var(--green)">✓</b>`, wait=`<b style="color:var(--accent)">⏳</b>`;
+  return `<span>${st.tripUp?ok():wait} הטיול עצמו (תכנון, יומן, מסמכים, מסלול): ${st.tripUp?"בדרייב ומעודכן":"יש שינויים שעוד לא עלו"}</span>
+    <span>${st.up===st.total?ok():wait} תמונות וקבצים: <b>${st.up}</b> מתוך <b>${st.total}</b> בדרייב${st.up<st.total?" – ממשיך כשהאפליקציה פתוחה":""}</span>
+    ${st.at?`<span class="muted">סנכרון אחרון: ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(st.at))}</span>`:""}`;
+}
 async function syncPush(tok,trip,pull,onStep){
   const dir=pull.dir||(await driveFind(tok,trip.drive.id,SYNC_DIR,true))?.id||await (async()=>{
     const r=await driveFetch(tok,DRIVE+"/files?supportsAllDrives=true&fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:SYNC_DIR,parents:[trip.drive.id],mimeType:"application/vnd.google-apps.folder"})}); return (await r.json()).id; })();
   const items=await Store.items(trip.id), media={...(await Store.getMeta("drvmedia:"+trip.id).catch(()=>null)||{}),...pull.media};
-  const refs=items.filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]).filter((a,i,arr)=>a?.id&&!media[a.id]&&arr.findIndex(b=>b.id===a.id)===i);
+  const refs=tripRefs(trip,items).filter(a=>!media[a.id]); await Store.putMeta("drvmedia:"+trip.id,media);
   // The trip itself first (small), so the computer has it right away; then the photos, a few at a time.
   const clean=items.map(i=>{ const c={...i}; delete c.tripId; delete c._n; return c; });
-  const sig=`${clean.length}|${Math.max(0,...clean.map(i=>i.updatedAt||0))}|${trip.updatedAt||0}|${trip.name}`, last=await Store.getMeta("drvsig:"+trip.id).catch(()=>null);
+  const sig=tripSig(trip,items), last=await Store.getMeta("drvsig:"+trip.id).catch(()=>null);
   let file=pull.file;
   if(sig!==last||!file){ onStep("שולח את הטיול…");
     const {drive,...tmeta}=trip; const body=JSON.stringify({app:"travel-journal",v:2,at:Date.now(),trip:tmeta,items:clean,media});
@@ -2715,6 +2730,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [77,"בהגדרות הטיול: מה יש בדרייב – הטיול עצמו מעודכן או לא, וכמה תמונות עלו מתוך כמה. כשהכל כבר בדרייב, הכפתור כתוב \"הכל בדרייב ✓\" ואין מה לסנכרן. חדש: \"סיימתי את הטיול\" – המעקב לא יידלק יותר לבד בגלל טיול שנגמר (ואפשר להחזיר אותו לפעיל)."],
   [75,"סנכרון עם המחשב: הטיול עצמו עולה ראשון (כך שהמחשב מקבל אותו מיד), והתמונות אחריו בהדרגה. יציאה מהאפליקציה כבר לא מאפסת – כשחוזרים הסנכרון ממשיך לבד מאיפה שעצר. הודעות שגיאה ברורות יותר במחשב."],
   [73,"הודעה גם כשהטלפון מעלה תמונות לדרייב בסנכרון האוטומטי (\"הועלו X תמונות\")."],
   [71,"סנכרון בין הטלפון למחשב דרך גוגל דרייב: הטלפון מעלה את הטיול והתמונות לתיקייה שקישרת (בתוך תיקייה \"יומן מסעות - סנכרון\"), ובמחשב לוחצים \"הבא טיולים מגוגל דרייב\". שינויים עוברים לשני הכיוונים כל כמה דקות. צריך להתקין את הגרסה החדשה ולאשר פעם אחת גישה לדרייב."],
@@ -2784,7 +2800,7 @@ function settingsSheet(){
     openSheet(`<h2>הגדרות</h2>
       <div class="f"><span>גיבוי</span><div class="isum"><span>${when?`גיבוי אחרון: <b>${esc(when)}</b> · ${last.trips} טיולים · ${fmtKm((last.bytes||0)/1048576)} MB`:"עוד לא נשמר גיבוי"}</span><span class="muted">נשמר לבד פעם ביום בתיקייה Documents/TravelJournal, ונשאר גם אם מוחקים את האפליקציה.</span>
         <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn small" id="sbak">גבה עכשיו</button><button class="btn ghost small" id="sres">שחזור מגיבוי</button></span></div></div>
-      ${NATIVE?`<div class="f"><span>גוגל דרייב</span><div class="isum"><span class="muted">מקשרים לכל טיול תיקייה בדרייב, וכרטיסים, הזמנות ותמונות שבה נכנסים לבד לטיול.</span>${[...S.trips.values()].sort((a,b)=>(b.start||"").localeCompare(a.start||"")).slice(0,4).map(t=>`<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">${esc(t.name||"טיול")}</b>${t.drive?.id?`<span class="muted">מקושרת: ${esc(t.drive.name||"תיקייה")}</span><button type="button" class="btn ghost small" data-sdrv="${esc(t.id)}">החלף</button>`:`<button type="button" class="btn small" data-sdrv="${esc(t.id)}">קשר תיקייה</button>`}</span>`).join("")||`<span class="muted">צור קודם טיול.</span>`}</div></div>`:""}
+      ${NATIVE?`<div class="f"><span>גוגל דרייב</span><div class="isum"><span class="muted">מקשרים לכל טיול תיקייה בדרייב, וכרטיסים, הזמנות ותמונות שבה נכנסים לבד לטיול.</span>${[...S.trips.values()].sort((a,b)=>(b.start||"").localeCompare(a.start||"")).slice(0,4).map(t=>`<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">${esc(t.name||"טיול")}</b>${t.drive?.id?`<span class="muted" data-dst="${esc(t.id)}">מקושרת: ${esc(t.drive.name||"תיקייה")}</span><button type="button" class="btn ghost small" data-sdrv="${esc(t.id)}">החלף</button>`:`<button type="button" class="btn small" data-sdrv="${esc(t.id)}">קשר תיקייה</button>`}</span>`).join("")||`<span class="muted">צור קודם טיול.</span>`}</div></div>`:""}
       <div class="f"><span>מעקב</span><label class="switch"><input type="checkbox" id="sauto"> <span><b>מעקב אוטומטי בימי טיול</b><br><span class="muted">כשהיום בתוך תאריכי טיול, המעקב מתחיל לבד כשפותחים את האפליקציה. עצירה ידנית תקפה עד מחר.</span></span></label></div>
       <div class="f"><span>תזכורות</span><label class="switch"><input type="checkbox" id="srem"> <span><b>תזכורות מהתוכנית</b><br><span class="muted">התראה 30 דקות לפני מקום עם שעה, 15 דקות לפני פריט בסדר היום, ו-3 שעות לפני טיסה – גם כשהאפליקציה סגורה.</span></span></label></div>
       <div class="f"><span>"נראה שאתה ב…"</span><div class="isum"><span>לשאול אם להוסיף רגע אחרי עצירה של:</span><span class="dwsel">${[3,5,10].map(m=>`<button type="button" class="chip${(Track.dwellMin||5)===m?" gold":""}" data-dw="${m}">${m} דקות</button>`).join("")}</span><span class="muted">השאלה כוללת את השם המדויק של המקום (מסעדה, אתר, מלון) כשיש כזה עד 100 מטר ממך.</span></div></div>
@@ -2798,6 +2814,7 @@ function settingsSheet(){
       <div class="f"><span>עדכונים</span>
         <small>גרסה 1.${WEB_BUILD||"?"}${CHANNEL==="preview"?" · בדיקה":""}</small></div>
       <div class="sheet-actions"><button class="btn ghost" id="sclose">סגור</button></div>`, root=>{
+      root.querySelectorAll("[data-dst]").forEach(el=>{ const t=S.trips.get(el.dataset.dst); if(t) driveStatus(t).then(st=>{ el.textContent=st.done?"הכל בדרייב ✓":`בדרייב: ${st.up}/${st.total} תמונות${st.tripUp?"":" · יש שינויים שלא עלו"}`; }).catch(()=>{}); });
       root.querySelectorAll("[data-sdrv]").forEach(b=>b.onclick=()=>{ const t=S.trips.get(b.dataset.sdrv); closeSheet(); if(t) drivePickSheet(t); });
       root.querySelector("#sclose").onclick=closeSheet;
       const dg=root.querySelector("#sdiag"); dg.onclick=async()=>{ dg.disabled=true; dg.textContent="אוסף…"; try{ await sendDiagnostics(); }catch(e){ console.error(e); toast("לא הצלחתי ליצור את הקובץ"); } dg.disabled=false; dg.textContent="שלח נתוני בדיקה"; };
@@ -3034,9 +3051,9 @@ async function stopTracking({auto=false}={}){
 }
 // During a trip (today between its dates) tracking starts by itself when the app opens, like navigation apps do —
 // unless it was stopped by hand today or turned off in the settings.
-function trackTrip(){ const d=todayStr(); return activeTrip()||[...S.trips.values()].filter(t=>t.start&&dayDiff(t.start,d)>=-1&&dayDiff(d,t.end||t.start)>=-1).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }   // a day before / after counts too
+function trackTrip(){ const d=todayStr(); return activeTrip()||[...S.trips.values()].filter(t=>!t.ended&&t.start&&dayDiff(t.start,d)>=-1&&dayDiff(d,t.end||t.start)>=-1).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }   // a day before / after counts too
 var manualStop=false, hiddenAt=0;   // stopped by hand in this run of the app; the next open starts again
-function activeTrip(){ const d=todayStr(); return [...S.trips.values()].filter(t=>t.start&&dayDiff(t.start,d)>=0&&dayDiff(d,t.end||t.start)>=0).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }
+function activeTrip(){ const d=todayStr(); return [...S.trips.values()].filter(t=>!t.ended&&t.start&&dayDiff(t.start,d)>=0&&dayDiff(d,t.end||t.start)>=0).sort((a,b)=>(b.start||"").localeCompare(a.start||""))[0]||null; }
 async function autoTrack(){
   if(!NATIVE||Track.on) return;
   if((await Store.getMeta("autoTrack").catch(()=>null))===false) return;
@@ -3675,15 +3692,21 @@ function tripSheet(trip){
     <div class="grid2"><label class="f"><span>יציאה</span><input type="date" id="ts" value="${esc(t.start||"")}"></label><label class="f"><span>חזרה</span><input type="date" id="te" value="${esc(t.end||"")}"></label></div>
     <label class="f"><span>משפט על הטיול</span><input type="text" id="td" value="${esc(t.desc||"")}"></label>
     <div class="f"><span>תמונת שער</span><div class="thumbs" id="tcov"></div><label class="filebtn">${ico("cam")}בחר תמונה<input type="file" id="tcf" accept="image/*"></label></div>
-    ${trip?`<div class="f"><span>תיקיית גוגל דרייב</span><div class="isum">${t.drive?.id?`<span>מקושרת: <b>${esc(t.drive.name||"תיקייה")}</b>${t.drive.syncedAt?` · סונכרן ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t.drive.syncedAt))}`:""}</span><span class="muted">קבצים חדשים בתיקייה נכנסים לבד: מסמכים למסמכים, תמונות ליומן, ועדכונים לתוכנית.</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small" id="tdsync">סנכרן עכשיו</button><button type="button" class="btn ghost small" id="tdchg">החלף תיקייה</button><button type="button" class="btn ghost small" id="tdoff">נתק</button></span>`:`<span class="muted">מקשרים תיקייה בדרייב, והאפליקציה לוקחת ממנה את קבצי הטיול ומשלבת כל אחד במקום שלו: כרטיסים והזמנות במסמכים, תמונות ביומן, וקובץ טיול בתוכנית.</span><span><button type="button" class="btn small" id="tdlink">קשר תיקייה</button></span>`}</div></div>`:""}
+    ${trip?`<div class="f"><span>תיקיית גוגל דרייב</span><div class="isum">${t.drive?.id?`<span>מקושרת: <b>${esc(t.drive.name||"תיקייה")}</b>${t.drive.syncedAt?` · סונכרן ${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(t.drive.syncedAt))}`:""}</span><span class="muted">קבצים חדשים בתיקייה נכנסים לבד: מסמכים למסמכים, תמונות ליומן, ועדכונים לתוכנית.</span><span id="tdstat" class="muted">בודק מה יש בדרייב…</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small" id="tdsync">סנכרן עכשיו</button><button type="button" class="btn ghost small" id="tdchg">החלף תיקייה</button><button type="button" class="btn ghost small" id="tdoff">נתק</button></span>`:`<span class="muted">מקשרים תיקייה בדרייב, והאפליקציה לוקחת ממנה את קבצי הטיול ומשלבת כל אחד במקום שלו: כרטיסים והזמנות במסמכים, תמונות ביומן, וקובץ טיול בתוכנית.</span><span><button type="button" class="btn small" id="tdlink">קשר תיקייה</button></span>`}</div></div>`:""}
     ${trip&&TILE_PFX==="tj://"?`<div class="f"><span>מפות בלי אינטרנט</span><div class="isum"><span id="tmapst" class="muted">מוריד לטלפון את המפה ותצלומי הלוויין של אזור הטיול, כדי שיוצגו גם בלי קליטה. כדאי ב-Wi-Fi (בערך ${Math.round(Math.min(tripTileList(S.itemsFor===trip.id?S.items:[]).length,3000)*3*25/1024)} MB).</span><span><button type="button" class="btn small" id="tmapdl">${ico("down")}הורד מפות לטיול</button></span></div></div>`:""}
+    ${trip?`<div class="f"><span>סיום הטיול</span><div class="isum">${t.ended?`<span><b>הטיול הסתיים</b> (${esc(new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short"}).format(new Date(t.ended)))}). המעקב לא נדלק לבד בגללו.</span><span><button type="button" class="btn ghost small" id="tunend">החזר לטיול פעיל</button></span>`:`<span class="muted">כשחוזרים הביתה: מסמנים שהטיול נגמר, והמעקב לא יידלק יותר לבד בגלל התאריכים שלו.</span><span><button type="button" class="btn small" id="tend">סיימתי את הטיול</button></span>`}</div></div>`:""}
     ${trip?`<div class="f"><span>ייצוא ומזכרת</span><div class="acts" style="margin:0"><button type="button" class="lnk go" id="tbook">${ico("up")}ספר מסע מעוצב</button><button type="button" class="lnk" id="tgpx">${ico("up")}מסלול (GPX)</button><button type="button" class="lnk" id="texp">${ico("up")}קובץ גיבוי (zip)</button></div><small>ספר המסע: בוחרים תמונות וסגנון, ומקבלים ספר מעוצב – שער, המסלול, פתיחה לכל יום ופסיפס בסוף. GPX נפתח בגוגל מפות, Google Earth ואפליקציות ניווט. ה-zip מחזיר את כל הטיול לאפליקציה.</small></div>`:""}
     <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="tsave">${trip?"שמור":"צור טיול"}</button><button class="btn ghost" id="tcancel">ביטול</button></div>${trip?`<button class="btn danger small" id="tdel">מחק טיול</button>`:""}</div>`, root=>{
     const draw=()=>{ const src=coverFile?coverFile.url:assetSrc(cover); root.querySelector("#tcov").innerHTML=src?`<div class="thumb" style="width:140px"><img src="${esc(src)}" alt=""><button type="button" id="tcrm" aria-label="הסר">×</button></div>`:""; const r=root.querySelector("#tcrm"); if(r) r.onclick=()=>{ cover=null; coverFile=null; draw(); }; };
     draw(); const cf=root.querySelector("#tcf"); cf.onchange=()=>{ const f=cf.files[0]; if(f){ coverFile={file:f,url:URL.createObjectURL(f)}; draw(); } cf.value=""; };
     root.querySelector("#tcancel").onclick=closeSheet;
     const dl_=root.querySelector("#tdlink"), dc_=root.querySelector("#tdchg"); for(const b of [dl_,dc_]) if(b) b.onclick=()=>{ closeSheet(); drivePickSheet(S.trips.get(trip.id)); };
-    const ds_=root.querySelector("#tdsync"); if(ds_) ds_.onclick=async()=>{ ds_.disabled=true; try{ const r=await syncDrive(S.trips.get(trip.id),{interactive:true,onStep:m=>{ ds_.textContent=m; }}); toast(driveSummary(r),3500); closeSheet(); }catch(e){ console.error(e); toast(driveErr(e),4500); ds_.disabled=false; ds_.textContent="סנכרן עכשיו"; } };
+    const ds_=root.querySelector("#tdsync"), dst=root.querySelector("#tdstat");
+    if(dst) driveStatus(S.trips.get(trip.id)||trip).then(st=>{ dst.outerHTML=`<span style="display:grid;gap:4px">${driveStatusHTML(st)}</span>`; if(st.done&&ds_){ ds_.disabled=true; ds_.textContent="הכל בדרייב ✓"; } }).catch(()=>{ dst.textContent=""; });
+    const te_=root.querySelector("#tend"), tu_=root.querySelector("#tunend");
+    if(te_) confirmBtn(te_,"לחץ שוב לסיום",async()=>{ const t2={...S.trips.get(trip.id),ended:Date.now()}; await saveTrip(t2); if(trackingFor(t2.id)) await stopTracking(); closeSheet(); render(); toast("הטיול הסתיים ✓ המעקב לא יידלק יותר לבד בגללו",4000); });
+    if(tu_) tu_.onclick=async()=>{ const t2={...S.trips.get(trip.id)}; delete t2.ended; await saveTrip(t2); closeSheet(); render(); toast("הטיול שוב פעיל ✓",2500); };
+    if(ds_) ds_.onclick=async()=>{ ds_.disabled=true; try{ const r=await syncDrive(S.trips.get(trip.id),{interactive:true,onStep:m=>{ ds_.textContent=m; }}); toast(driveSummary(r),3500); closeSheet(); }catch(e){ console.error(e); toast(driveErr(e),4500); ds_.disabled=false; ds_.textContent="סנכרן עכשיו"; } };
     const do_=root.querySelector("#tdoff"); if(do_) confirmBtn(do_,"לנתק?",async()=>{ const t2={...S.trips.get(trip.id)}; delete t2.drive; await saveTrip(t2); await Store.putMeta("drive:"+trip.id,null); closeSheet(); toast("התיקייה נותקה. מה שכבר נכנס נשאר."); });
     const md=root.querySelector("#tmapdl"), mst=root.querySelector("#tmapst");
     if(md){ Store.getMeta("maps:"+trip.id).then(m=>{ if(m) mst.textContent=`המפות של הטיול שמורות בטלפון (${new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short"}).format(new Date(m.at))}). אפשר להוריד שוב כדי להוסיף מקומות חדשים.`; }).catch(()=>{});

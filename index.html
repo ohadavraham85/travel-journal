@@ -104,6 +104,8 @@ details.more>summary{cursor:pointer;font-weight:700;color:var(--accent);padding:
 details.more>summary::-webkit-details-marker{display:none}
 details.more>summary::before{content:"+ "}
 details.more[open]>summary::before{content:"− "}
+#pmapd>summary::before{content:""}
+#pmapd>summary{display:flex;align-items:center;gap:6px}#pmapd>summary svg{width:18px;height:18px}
 .check .ed{background:none;border:0;color:var(--dim);padding:6px;cursor:pointer;flex:none;line-height:0}
 .check .ed svg{width:18px;height:18px}
 .cgh .ed{background:none;border:0;color:var(--dim);padding:6px;cursor:pointer;line-height:0;margin-inline-start:auto}
@@ -2861,6 +2863,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [91,"בחלון העריכה של התכנון: \"בחר נקודה על המפה\" ממש מתחת לחיפוש – פותחים, מזיזים את המפה עד שהסיכה במקום, ושומרים."],
   [88,"כרטיס בלי שעה (למשל טיסה) זז באמת כשגוררים אותו, ומקבל שעה לפי המקום החדש. מסלול שהודבק לפי ימים (\"יום 1 – …\") נכנס לכל יום בתאריך שלו כותרת ותיאור, בלי כרטיסים כפולים. מה שכבר הודבק כך סודר לבד."],
   [84,"חלון העריכה פשוט יותר (השאר תחת \"עוד פרטים\"). בטיסה מחפשים שדה תעופה והוא נכנס ל\"מקום\". ברשימות אפשר להזיז פריט ולשנות שם של פריט ורשימה. סנכרון חי בין המחשב לטלפון. היומן נפתח רק בתאריך הטיול, ואחרי שהטיול נגמר התכנון נעול וביומן אפשר רק להוסיף ולהסיר תמונות."],
   [81,"במחשב התמונות לא נשמרות בכלל: כל תמונה מוצגת ישר מהדרייב כשהיא על המסך."],
@@ -3778,6 +3781,7 @@ function planSheet(item,preset={}){
   openSheet(`<h2>${item?"עריכה":"מה בתוכנית?"}</h2>
     <div class="f"><span>סוג</span><div class="typegrid">${Object.entries(PLAN_TYPES).map(([k,v])=>`<label style="--c:${TYPE_C[k]}"><input type="radio" name="ptype" value="${k}" ${cur===k?"checked":""}><span>${ico(k)}${v}</span></label>`).join("")}</div></div>
     <div class="f"><span id="psql">${item?"להחליף את המקום? חפש מקום אחר":"חיפוש מקום"}</span><input type="search" id="psq" placeholder="למשל: מלון בריסטול קרקוב" enterkeyhint="search"><div class="srlist" id="psr"></div></div>
+    <details class="more" id="pmapd"><summary>${ico("pin")} ${it.lat!=null?"המיקום על המפה – לשנות?":"בחר נקודה על המפה"}</summary>${locationField(it)}</details>
     <label class="f"><span>מקום</span><input type="text" id="pplace" value="${esc(it.place||"")}" placeholder="עיר, אזור או שדה תעופה"></label>
     <label class="f"><span>מה</span><input type="text" id="ptitle" value="${esc(it.title||"")}" placeholder="למשל: מחנה מיידנק"></label><div class="pois" id="ppoi"></div>
     <div class="grid2"><label class="f"><span>יום</span><input type="date" id="pdate" value="${esc(it.date||t?.start||"")}"></label><label class="f"><span>שעה</span><input type="time" id="ptime" value="${esc(it.time||"")}"></label></div>${item&&it.time?shiftBox("pshf"):""}
@@ -3786,11 +3790,10 @@ function planSheet(item,preset={}){
     <label class="f"><span>על המקום</span><textarea id="ptext">${esc(it.text||"")}</textarea></label>
     <div class="grid2"><label class="f"><span>דירוג</span><input type="text" id="prate" value="${esc(it.rate||"")}" placeholder="4.7"></label><label class="f"><span>סגור ביום</span><input type="text" id="pclosed" value="${esc(it.closed||"")}" placeholder="שני"></label></div>
     <div class="f"><span>תמונה</span><div class="thumbs" id="pph"></div><label class="filebtn">${ico("cam")}בחר תמונה<input type="file" id="pphf" accept="image/*"></label></div>
-    ${locationField(it)}
     </details>
     ${actions(!item,"מחק")}`, root=>{
     // The map sits folded under "עוד פרטים": while folded it has no size, so it must not move the chosen spot.
-    const more=root.querySelector("#pmore"); if(it.lat!=null){ loc.lat=it.lat; loc.lng=it.lng; } loc.frozen=()=>!more.open;
+    const more=root.querySelector("#pmapd"); if(it.lat!=null){ loc.lat=it.lat; loc.lng=it.lng; } loc.frozen=()=>!more.open;
     mountLocation(root,it,loc);
     const place0=loc.place; loc.place=ll=>{ if(more.open) return place0(ll); loc.lat=ll.lat; loc.lng=ll.lng; root.querySelector("#pnone").checked=false; loc.onChange&&loc.onChange(); };
     more.ontoggle=()=>{ if(!more.open) return; requestAnimationFrame(()=>setTimeout(()=>{ try{ sheetMap?.resize?.(); }catch(e){} if(loc.lat!=null){ sheetMap.centerOn({lat:loc.lat,lng:loc.lng},60000,false); } },60)); };

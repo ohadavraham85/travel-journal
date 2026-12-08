@@ -1,5 +1,5 @@
 // Service worker: precaches the app shell, geo data and libraries so the app opens with no connection.
-const VERSION = "tj-v5";
+const VERSION = "tj-v6";
 const RUNTIME = "tj-runtime-v1";
 const SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",
   "./geo/countries-50m.json", "./geo/num2a2.json", "./geo/places.json"];
@@ -34,7 +34,7 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // A trip photo that is in Drive but not yet on this computer: fetch it now (it's on screen) and keep it.
+  // A trip photo that is in Drive: shown straight from Drive when it's on screen, never saved on this computer.
   const m = url.origin === location.origin && url.pathname.match(/\/media\/([^/]+)$/);
   if (m) { e.respondWith(media(decodeURIComponent(m[1]))); return; }
 
@@ -71,8 +71,7 @@ async function media(id) {
     if (!fid || !tok?.t || tok.exp < Date.now()) return new Response("", { status: 404 });
     const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?alt=media`, { headers: { Authorization: "Bearer " + tok.t } });
     if (!r.ok) return new Response("", { status: r.status });
-    const blob = await r.blob();
-    await idbPut(db, "blobs", { id, blob, type: blob.type }).catch(() => {});
+    const blob = await r.blob();   // shown straight from Drive, not saved on the computer
     return new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } });
   } catch (e) { return new Response("", { status: 504 }); }
 }

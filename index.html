@@ -454,7 +454,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const urlCache = new Map();
 // On the computer, a photo that is only in Drive is shown through the service worker (sw.js, "media/<id>"): it is
-// fetched from Drive the first time it is actually on screen, and kept — not all the trip's photos at once.
+// shown straight from Drive when it is actually on screen, and not saved on the computer.
 let DRVMAP=new Map();
 const assetSrc = a => (a && urlCache.get(a.id)) || (a?.id&&DRVMAP.has(a.id)&&!window.Capacitor?.isNativePlatform?.()?"media/"+encodeURIComponent(a.id):"");
 function toast(msg, ms=2600){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.append(t); setTimeout(()=>t.remove(), ms); }
@@ -2735,6 +2735,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [81,"במחשב התמונות לא נשמרות בכלל: כל תמונה מוצגת ישר מהדרייב כשהיא על המסך."],
   [78,"במחשב: התמונות לא יורדות כולן מהדרייב. כל תמונה יורדת רק כשהיא מופיעה על המסך (ונשמרת לפעם הבאה), כך שהטיול נפתח מהר ולא ממלא את המחשב."],
   [77,"בהגדרות הטיול: מה יש בדרייב – הטיול עצמו מעודכן או לא, וכמה תמונות עלו מתוך כמה. כשהכל כבר בדרייב, הכפתור כתוב \"הכל בדרייב ✓\" ואין מה לסנכרן. חדש: \"סיימתי את הטיול\" – המעקב לא יידלק יותר לבד בגלל טיול שנגמר (ואפשר להחזיר אותו לפעיל)."],
   [75,"סנכרון עם המחשב: הטיול עצמו עולה ראשון (כך שהמחשב מקבל אותו מיד), והתמונות אחריו בהדרגה. יציאה מהאפליקציה כבר לא מאפסת – כשחוזרים הסנכרון ממשיך לבד מאיפה שעצר. הודעות שגיאה ברורות יותר במחשב."],

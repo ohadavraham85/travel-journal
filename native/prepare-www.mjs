@@ -23,6 +23,8 @@ const LIBS = [
   ["https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js", "maplibre-gl/dist/maplibre-gl.js"],
   ["https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css", "maplibre-gl/dist/maplibre-gl.css"],
   ["https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "leaflet/dist/leaflet.css"],
+  ["https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", "pdfjs-dist/build/pdf.min.js"],
+  ["https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js", "pdfjs-dist/build/pdf.worker.min.js"],
 ];
 
 await rm(www, { recursive: true, force: true });

@@ -111,6 +111,15 @@ details.more[open]>summary::before{content:"− "}
 .cgh .ed{background:none;border:0;color:var(--dim);padding:6px;cursor:pointer;line-height:0;margin-inline-start:auto}
 .cgh .ed svg{width:18px;height:18px}
 .mvrow{display:flex;gap:8px;flex-wrap:wrap}
+.bsum{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;display:grid;gap:10px}
+.bsum .row{display:grid;grid-template-columns:1fr auto auto auto;gap:4px 14px;align-items:baseline}
+.bsum .row b{font-size:20px}.bsum small{color:var(--muted);font-size:12px;display:block}
+.bbar{height:10px;border-radius:6px;background:var(--bg2);overflow:hidden}.bbar>i{display:block;height:100%;background:var(--green)}
+.bgrp{margin:0 0 14px}.bgrp h3{font-size:15px;margin:0 0 6px;color:var(--c)}
+.exp{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-inline-start:4px solid var(--c);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.exp .t{flex:1;min-width:0}.exp .t b{display:block;overflow-wrap:anywhere}.exp .t small{color:var(--muted)}
+.exp .amt{font-weight:800;white-space:nowrap;direction:ltr}
+.pchip{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}.pchip.ok{background:#4F7A3A22;color:var(--green)}.pchip.part{background:#B8531A22;color:var(--accent)}.pchip.no{background:#B5473A22;color:#B5473A}.pchip.q{background:var(--bg2);color:var(--muted)}
 .empty h3{color:var(--ink);font-weight:700;font-size:1.25rem;margin-bottom:6px}
 .loading{padding:60px 0;text-align:center;color:var(--muted);font-weight:500;font-size:1.05rem}
 
@@ -1262,15 +1271,15 @@ function renderTripBody(){
   // Fit once on open, and again the first time something appears on an empty map (e.g. the first tracked points).
   const hasPts=stopPoints().length+planPoints().length+trackList().length>0;
   if(S.itemsLoaded && (!S.fitted || (!S.hadPts && hasPts))){ S.fitted=true; S.hadPts=hasPts; S.map.animateNext=true; fitTrip(false); }
-  const cnt={plan:st.places, journal:st.stops, docs:S.items.filter(i=>i.kind==="doc").length, check:S.items.filter(i=>i.kind==="check").length};
-  const tabs=[["plan","תכנון"],["journal",tripPhase(t)==="before"?"יומן 🔒":"יומן"],["docs","מסמכים"],["check","רשימות"]];
+  const cnt={plan:st.places, journal:st.stops, docs:S.items.filter(i=>i.kind==="doc").length, budget:S.items.filter(i=>i.kind==="expense").length, check:S.items.filter(i=>i.kind==="check").length};
+  const tabs=[["plan","תכנון"],["journal",tripPhase(t)==="before"?"יומן 🔒":"יומן"],["docs","מסמכים"],["budget","תקציב"],["check","רשימות"]];
   $("#tabs").innerHTML=tabs.map(([k,l])=>`<button class="tab" role="tab" id="tab-${k}" aria-selected="${S.tab===k}" data-tab="${k}">${l}<span class="n">${cnt[k]||""}</span></button>`).join("");
   $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ S.tab=b.dataset.tab; renderTripBody(); });
   const p=$("#panel");
   if(!S.itemsLoaded){ p.innerHTML=`<div class="loading">טוען…</div>`; return; }
-  ({journal:renderJournal, plan:renderPlan, docs:renderDocs, check:renderCheck})[S.tab](p,t);
-  const fab=$("#fab"), fl={journal:["רגע לזכור","cam"],plan:["הוסף לתוכנית","plus"],docs:["מסמך חדש","plus"],check:null}[S.tab];
-  const ph=tripPhase(t); fab.hidden=!fl||!S.canWrite||(S.tab==="journal"&&ph!=="during")||(S.tab==="plan"&&ph==="after"); if(fl){ fab.innerHTML=ico(fl[1])+fl[0]; fab.onclick=()=>({journal:()=>stopSheet(null),plan:()=>planSheet(null),docs:()=>docSheet(null)})[S.tab](); }
+  ({journal:renderJournal, plan:renderPlan, docs:renderDocs, budget:renderBudget, check:renderCheck})[S.tab](p,t);
+  const fab=$("#fab"), fl={journal:["רגע לזכור","cam"],plan:["הוסף לתוכנית","plus"],docs:["מסמך חדש","plus"],budget:["הוצאה חדשה","plus"],check:null}[S.tab];
+  const ph=tripPhase(t); fab.hidden=!fl||!S.canWrite||(S.tab==="journal"&&ph!=="during")||(S.tab==="plan"&&ph==="after"); if(fl){ fab.innerHTML=ico(fl[1])+fl[0]; fab.onclick=()=>({journal:()=>stopSheet(null),plan:()=>planSheet(null),docs:()=>docSheet(null),budget:()=>expenseSheet(null)})[S.tab](); }
 }
 function bindCommon(p){
   p.querySelectorAll("[data-more]").forEach(b=>b.onclick=()=>{ const el=b.previousElementSibling; const o=el.classList.toggle("open"); b.textContent=o?"פחות":"עוד"; });
@@ -1493,6 +1502,108 @@ function groupSheet(g){
       // The two ready-made lists stay hidden once renamed away (and come back if you name one back).
       const hide=new Set(t.hideGrp||[]); hide.add(g); hide.delete(n); const t2=S.trips.get(t.id)||t; t2.hideGrp=[...hide];
       await saveRaw(list.map(x=>({...stripLocal(x),group:n,updatedAt:now}))); await saveTrip(t2); closeSheet(); renderTripBody(); toast("שם הרשימה שונה ✓",1500); };
+  });
+}
+/* ---------- Budget: what the trip costs and what's already paid ----------
+   Each expense: an amount in its currency and how much of it is paid. Read by themselves from the documents
+   (the name, the details and the text inside a PDF): the total, and whether it was paid, a deposit, or paid on arrival. */
+const CURS={ILS:"₪",USD:"$",EUR:"€",GBP:"£",PLN:"zł",TZS:"TSh"};
+const fmtMoney=(v,c)=>{ const n=new Intl.NumberFormat("he-IL",{maximumFractionDigits:v%1?2:0}).format(v||0); return c==="ILS"?`₪${n}`:`${n} ${CURS[c]||c}`; };
+let pdfjsP=null;
+function loadPdfJs(){ return pdfjsP||(pdfjsP=new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+  sc.onload=()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; res(window.pdfjsLib); };
+  sc.onerror=()=>{ pdfjsP=null; rej(new Error("pdfjs")); }; document.head.appendChild(sc); })); }
+async function pdfText(blob){
+  const lib=await loadPdfJs(), doc=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer()),cMapUrl:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",cMapPacked:true}).promise; let out="";
+  for(let i=1;i<=Math.min(doc.numPages,6);i++){ const tc=await (await doc.getPage(i)).getTextContent(); out+=tc.items.map(x=>x.str).join(" ")+"\n"; }
+  return out;
+}
+async function fileBlob(a){ const b=await Store.getBlob(a.id).catch(()=>null); if(b?.blob) return b.blob; const src=assetSrc(a); if(!src) return null; const r=await fetch(src); return r.ok?await r.blob():null; }
+const CUR_RE=[["ILS","₪|ש\"ח|ש״ח|שקלים|\\bILS\\b|\\bNIS\\b"],["USD","US\\$|\\$|\\bUSD\\b"],["EUR","€|\\bEUR\\b|יורו"],["GBP","£|\\bGBP\\b"],["PLN","\\bPLN\\b|zł"],["TZS","\\bTZS\\b|\\bTSh\\b"]];
+const NUM_RE="\\d{1,3}(?:[,.\\u00a0 ]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?";
+const parseNum=x=>{ let v=String(x).replace(/[\u00a0 ]/g,""); if(/,\d{1,2}$/.test(v)&&!/\.\d{1,2}$/.test(v)) v=v.replace(/\./g,"").replace(",","."); else v=v.replace(/,/g,""); return parseFloat(v); };
+const rev=x=>String(x).split("").reverse().join("");
+// Every amount with a currency in a text, with the words just before it.
+function moneyIn(txt){
+  const out=[];
+  for(const [cur,sym] of CUR_RE){ const re=new RegExp(`(?:(?:${sym})\\s?(${NUM_RE}))|(?:(${NUM_RE})\\s?(?:${sym}))`,"g"); let m;
+    while((m=re.exec(txt))){ const v=parseNum(m[1]||m[2]); if(!(v>0)||v>1e7) continue; const ctx=txt.slice(Math.max(0,m.index-70),m.index); out.push({cur,v,ctx:ctx+" "+rev(ctx),at:m.index}); } }
+  return out;
+}
+const TOTAL_W=/total|grand|amount|price|charged|סה"כ|סה״כ|סך הכל|סך הכול|לתשלום|מחיר|סכום|חויב|עלות/i, BAL_W=/balance|remaining|amount due|left to pay|יתרה|נותר לתשלום|יתרת/i, DEP_W=/deposit|prepay|מקדמה|תשלום ראשון/i;
+const PAID_W=/paid in full|fully paid|payment received|payment successful|payment confirmed|amount paid|paid|receipt|שולם|התשלום התקבל|אישור תשלום|קבלה|חויב/i, LATER_W=/pay at (?:the )?(?:property|hotel)|pay on arrival|payment at the property|no prepayment|you(?:'|’)ll pay|pay later|תשלום במקום|ישולם במקום|תשלום במלון|תשלום בהגעה|לא נגבה/i;
+function readMoney(txt){
+  const all=moneyIn(txt); if(!all.length) return null; const both=txt+"\n"+rev(txt);
+  const isBal=x=>BAL_W.test(x.ctx), isDep=x=>DEP_W.test(x.ctx);
+  const main=all.filter(x=>!isBal(x)&&!isDep(x)), pool=main.length?main:all;
+  const best=pool.slice().sort((a,b)=>(TOTAL_W.test(b.ctx)-TOTAL_W.test(a.ctx))||(b.v-a.v))[0];
+  const same=all.filter(x=>x.cur===best.cur&&x!==best), bal=same.find(isBal), dep=same.find(isDep);
+  let paid=null;
+  if(LATER_W.test(both)||/unpaid|not (?:yet )?paid|לא שולם|טרם שולם/i.test(both)) paid=0;
+  else if(bal&&bal.v<best.v) paid=+(best.v-bal.v).toFixed(2);
+  else if(dep&&dep.v<best.v) paid=dep.v;
+  else if(PAID_W.test(both)) paid=best.v;
+  return {amount:best.v,cur:best.cur,paid};
+}
+async function scanDocsMoney(btn){
+  const t=currentTrip(); if(!t) return 0; const key="budscan:"+t.id, seen=await Store.getMeta(key).catch(()=>null)||{};
+  const linked=new Set(S.items.filter(i=>i.kind==="expense"&&i.docId).map(i=>i.docId));
+  const docs=S.items.filter(i=>i.kind==="doc"&&!linked.has(i.id)&&seen[i.id]!==(i.updatedAt||1)&&i.cat!=="passport"); if(!docs.length) return 0;
+  const out=[], now=Date.now(); let k=0;
+  for(const d of docs){ if(btn) btn.textContent=`קורא מסמכים ${++k}/${docs.length}…`;
+    let txt=[d.title,d.ref,d.text].filter(Boolean).join("\n");
+    for(const a of (d.files||[]).filter(a=>/pdf/.test(a.type||a.name||""))){ try{ const b=await fileBlob(a); if(b) txt+="\n"+await pdfText(b); }catch(e){ console.warn("pdf",e); } }
+    const m=readMoney(txt); seen[d.id]=d.updatedAt||1;
+    if(m) out.push({id:uid(),kind:"expense",title:d.title||"מסמך",amount:m.amount,cur:m.cur,paid:m.paid,cat:d.cat||"other",date:d.date||"",docId:d.id,auto:true,createdAt:now+k,updatedAt:now}); }
+  if(out.length) await saveRaw(out); await Store.putMeta(key,seen).catch(()=>{}); return out.length;
+}
+// Rates to show everything in shekels too (free, no key; kept for a day, works offline with the last ones).
+async function fxRates(){
+  const c=await Store.getMeta("fx").catch(()=>null); if(c&&Date.now()-c.at<864e5) return c.rates;
+  try{ const r=await fetchT("https://open.er-api.com/v6/latest/ILS",{},8000); const j=await r.json(); if(j?.rates){ await Store.putMeta("fx",{at:Date.now(),rates:j.rates}).catch(()=>{}); return j.rates; } }catch(e){}
+  return c?.rates||null;
+}
+const paidOf=e=>e.paid==null?null:Math.min(e.paid,e.amount||0);
+function renderBudget(p,t){
+  const ex=S.items.filter(i=>i.kind==="expense"), docsN=S.items.filter(i=>i.kind==="doc").length;
+  const tools=`<div class="jtools"><span>${ex.length} הוצאות</span>${S.canWrite&&docsN?`<button class="lnk go" data-bscan>${ico("down")}קרא סכומים מהמסמכים</button>`:""}${S.canWrite?`<button class="lnk" data-bgoal>${ico("pen")}${t.budget?"שנה תקציב":"קבע תקציב"}</button>`:""}</div>`;
+  if(!ex.length){ p.innerHTML=tools+`<div class="empty"><h3>כמה עולה הטיול?</h3>הסכומים נלקחים לבד מהמסמכים (טיסות, לינה, רכב, כרטיסים), עם מה ששולם ומה עוד נשאר לשלם. אפשר גם להוסיף הוצאה ביד.</div>`; bindBudget(p,t); return; }
+  const by={}; for(const e of ex){ const c=e.cur||"ILS", b=by[c]||(by[c]={tot:0,paid:0,unk:0}); b.tot+=e.amount||0; const pd=paidOf(e); if(pd==null) b.unk+=e.amount||0; else b.paid+=pd; }
+  let html=tools+`<div class="bsum" id="bsum">${Object.entries(by).map(([c,b])=>`<div class="row"><span><small>סה״כ</small><b>${fmtMoney(b.tot,c)}</b></span><span><small>שולם</small><b style="color:var(--green)">${fmtMoney(b.paid,c)}</b></span><span><small>נשאר לשלם</small><b style="color:var(--accent)">${fmtMoney(b.tot-b.paid-b.unk,c)}</b></span><span>${b.unk?`<small>לא ידוע אם שולם</small><b style="color:var(--muted)">${fmtMoney(b.unk,c)}</b>`:""}</span></div>`).join("")}<div id="bils"></div></div>`;
+  for(const [k,[label,c]] of Object.entries(DOC_CATS)){ const list=ex.filter(e=>(DOC_CATS[e.cat]?e.cat:"other")===k).sort(byWhen); if(!list.length) continue;
+    html+=`<div class="bgrp" style="--c:${c}"><h3>${label}</h3>${list.map(e=>{ const pd=paidOf(e), st=pd==null?`<span class="pchip q">לבדוק אם שולם</span>`:pd>=e.amount?`<span class="pchip ok">שולם ✓</span>`:pd>0?`<span class="pchip part">שולם ${esc(fmtMoney(pd,e.cur))}</span>`:`<span class="pchip no">לא שולם</span>`;
+      return `<div class="exp"><div class="t"><b>${esc(e.title)}</b><small>${e.date?esc(fmtShort.format(parseD(e.date))):""}${e.docId?`${e.date?" · ":""}מהמסמכים`:""}</small></div>${st}<span class="amt">${esc(fmtMoney(e.amount,e.cur))}</span>${S.canWrite?`<button class="ed lnk" data-bedit="${esc(e.id)}" aria-label="עריכה">${ico("pen")}</button>`:""}</div>`; }).join("")}</div>`; }
+  p.innerHTML=html; bindBudget(p,t);
+  fxRates().then(r=>{ const el=$("#bils"); if(!el||!r) return; let tot=0, paid=0; for(const [c,b] of Object.entries(by)){ const k=c==="ILS"?1:r[c]; if(!k) return; tot+=b.tot/k; paid+=(b.paid)/k; }
+    const goal=t.budget||0, pct=goal?Math.min(100,Math.round(tot/goal*100)):0;
+    el.innerHTML=`<div class="row" style="border-top:1px solid var(--line);padding-top:10px"><span><small>הכל בשקלים (בערך)</small><b>${fmtMoney(Math.round(tot),"ILS")}</b></span><span><small>שולם</small><b>${fmtMoney(Math.round(paid),"ILS")}</b></span><span>${goal?`<small>מתוך התקציב</small><b>${fmtMoney(goal,"ILS")}</b>`:""}</span><span></span></div>${goal?`<div class="bbar"><i style="width:${pct}%;${tot>goal?"background:#B5473A":""}"></i></div><small>${tot>goal?`חריגה של ${fmtMoney(Math.round(tot-goal),"ILS")}`:`נשארו ${fmtMoney(Math.round(goal-tot),"ILS")} בתקציב`}</small>`:""}`; });
+}
+function bindBudget(p,t){
+  p.querySelectorAll("[data-bedit]").forEach(b=>b.onclick=()=>expenseSheet(S.items.find(i=>i.id===b.dataset.bedit)));
+  const sc=p.querySelector("[data-bscan]"); if(sc) sc.onclick=async()=>{ sc.disabled=true; const l=sc.innerHTML; try{ await Store.putMeta("budscan:"+t.id,{}); const n=await scanDocsMoney(sc); toast(n?`נמצאו סכומים ב-${n} מסמכים ✓`:"לא נמצאו סכומים חדשים במסמכים. מסמך שהוא תמונה לא נקרא – אפשר להוסיף ביד.",4500); }catch(e){ toast("קריאת המסמכים נכשלה"); } sc.disabled=false; sc.innerHTML=l; };
+  const g=p.querySelector("[data-bgoal]"); if(g) g.onclick=()=>{ openSheet(`<h2>תקציב לטיול</h2><label class="f"><span>כמה מתכננים להוציא (בשקלים)</span><input type="number" inputmode="decimal" id="bgv" value="${esc(t.budget||"")}" placeholder="למשל 40000"></label>
+    <div class="sheet-actions"><div style="display:flex;gap:8px"><button class="btn" id="ssave">שמור</button><button class="btn ghost" id="scancel">ביטול</button></div></div>`, root=>{
+    root.querySelector("#scancel").onclick=closeSheet;
+    root.querySelector("#ssave").onclick=async()=>{ const v=parseFloat(root.querySelector("#bgv").value); const t2=S.trips.get(t.id)||t; if(v>0) t2.budget=v; else delete t2.budget; await saveTrip(t2); closeSheet(); renderTripBody(); }; }); };
+  // The first time the tab opens (and whenever documents were added), read the amounts by themselves.
+  if(S.canWrite&&!S.bscanning&&S.items.some(i=>i.kind==="doc")){ S.bscanning=true; scanDocsMoney(null).then(n=>{ if(n) toast(`לקחתי סכומים מ-${n} מסמכים ✓ (אפשר לתקן בעיפרון)`,4000); }).catch(e=>console.warn(e)).finally(()=>{ S.bscanning=false; }); }
+}
+function expenseSheet(e){
+  const it=e||{cur:"ILS",cat:"other",paid:0}, doc=it.docId&&S.items.find(i=>i.id===it.docId), pd=it.paid==null?"q":it.paid>=(it.amount||0)&&it.amount?"all":it.paid>0?"part":"none";
+  openSheet(`<h2>${e?"עריכת הוצאה":"הוצאה חדשה"}</h2>
+    <label class="f"><span>על מה</span><input type="text" id="xt" value="${esc(it.title||"")}" placeholder="למשל: לינה בארושה"></label>
+    <div class="grid2"><label class="f"><span>סכום</span><input type="number" inputmode="decimal" id="xa" value="${esc(it.amount??"")}"></label><label class="f"><span>מטבע</span><select id="xc">${Object.entries(CURS).map(([k,v])=>`<option value="${k}" ${it.cur===k?"selected":""}>${v} ${k}</option>`).join("")}</select></label></div>
+    <div class="f"><span>שולם?</span><div class="typegrid">${[["all","שולם הכל"],["part","שולם חלק"],["none","לא שולם"],["q","לא יודע"]].map(([k,l])=>`<label><input type="radio" name="xp" value="${k}" ${pd===k?"checked":""}><span>${l}</span></label>`).join("")}</div></div>
+    <label class="f" id="xpw" ${pd==="part"?"":"hidden"}><span>כמה שולם</span><input type="number" inputmode="decimal" id="xpv" value="${esc(pd==="part"?it.paid:"")}"></label>
+    <div class="grid2"><label class="f"><span>סוג</span><select id="xk">${Object.entries(DOC_CATS).map(([k,[v]])=>`<option value="${k}" ${it.cat===k?"selected":""}>${v}</option>`).join("")}</select></label><label class="f"><span>תאריך</span><input type="date" id="xd" value="${esc(it.date||"")}"></label></div>
+    ${doc?`<p class="muted" style="margin:0">נלקח מהמסמך: <b>${esc(doc.title||"")}</b></p>`:""}
+    ${actions(!e,"מחק")}`, root=>{
+    root.querySelectorAll("input[name=xp]").forEach(r=>r.onchange=()=>{ root.querySelector("#xpw").hidden=root.querySelector("input[name=xp]:checked").value!=="part"; });
+    root.querySelector("#scancel").onclick=closeSheet;
+    const del=root.querySelector("#sdel"); if(del) confirmBtn(del,"לחץ שוב למחיקה",async()=>{ await removeItem(e.id); closeSheet(); });
+    root.querySelector("#ssave").onclick=async()=>{ const amount=parseFloat(root.querySelector("#xa").value), title=root.querySelector("#xt").value.trim(); if(!title||!(amount>0)){ toast("כתוב על מה ואת הסכום"); return; }
+      const k=root.querySelector("input[name=xp]:checked")?.value||"none", paid=k==="all"?amount:k==="none"?0:k==="q"?null:Math.min(amount,parseFloat(root.querySelector("#xpv").value)||0);
+      if(await save(e?.id||null,{kind:"expense",title,amount,cur:root.querySelector("#xc").value,paid,cat:root.querySelector("#xk").value,date:root.querySelector("#xd").value,auto:false},!!e)) closeSheet(); };
   });
 }
 function renderCheck(p){
@@ -2410,7 +2521,7 @@ async function syncPull(tok,trip,onStep){
     if(cur&&(cur.updatedAt||0)>=(it.updatedAt||0)) continue; const c={...it}; delete c.tripId; delete c._n; out.push(c); }
   if(out.length) await Store.putItems(trip.id,out);
   const rt=snap.trip||{}, cur=S.trips.get(trip.id)||trip;
-  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover","ended","hideGrp"]) if(k in rt) t2[k]=rt[k]; else if(k==="ended"||k==="hideGrp") delete t2[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
+  if((rt.updatedAt||0)>(cur.updatedAt||0)){ const t2={...cur}; for(const k of ["name","start","end","desc","cover","ended","hideGrp","budget"]) if(k in rt) t2[k]=rt[k]; else if(k==="ended"||k==="hideGrp"||k==="budget") delete t2[k]; await Store.putTrip(t2); S.trips.set(t2.id,t2); Object.assign(trip,t2); }
   // Photos and files this side doesn't have yet.
   const mf=await driveFind(tok,dir.id,MEDIA_FILE).catch(()=>null), mlist=mf?JSON.parse(await (await driveGet(tok,`/files/${mf.id}?alt=media`,"blob")).text()||"{}"):{};
   const media={...(snap.media||{}),...(mlist.media||{})}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
@@ -2900,6 +3011,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [103,"לשונית חדשה: תקציב. הסכומים נלקחים לבד מהמסמכים (גם מתוך קובצי PDF), עם מה ששולם ומה נשאר לשלם, הכל גם בשקלים. אפשר לקבוע תקציב ולהוסיף או לתקן הוצאה."],
   [100,"בכל יום בתכנון יש \"עריכת היום\" (כותרת ותיאור) ו\"הוסף מקום ליום הזה\" – לא רק ביום עם סדר יום."],
   [96,"מפה גדולה (חצי מסך) כשבוחרים נקודה. המקומות שבכותרות הימים (למשל \"שמורת טרנגירי\") נכנסים לבד למפה, כל אחד ביום שלו."],
   [92,"בחלון העריכה של התכנון: \"בחר נקודה על המפה\" ממש מתחת לחיפוש – פותחים, מזיזים את המפה עד שהסיכה במקום, ושומרים."],

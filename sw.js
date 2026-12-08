@@ -1,5 +1,5 @@
 // Service worker: precaches the app shell, geo data and libraries so the app opens with no connection.
-const VERSION = "tj-v4";
+const VERSION = "tj-v5";
 const RUNTIME = "tj-runtime-v1";
 const SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",
   "./geo/countries-50m.json", "./geo/num2a2.json", "./geo/places.json"];
@@ -34,6 +34,10 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
+  // A trip photo that is in Drive but not yet on this computer: fetch it now (it's on screen) and keep it.
+  const m = url.origin === location.origin && url.pathname.match(/\/media\/([^/]+)$/);
+  if (m) { e.respondWith(media(decodeURIComponent(m[1]))); return; }
+
   // App shell: network first (so updates arrive), cache fallback when offline.
   if (url.origin === location.origin) {
     e.respondWith(fetch(req).then(res => {
@@ -53,3 +57,22 @@ self.addEventListener("fetch", e => {
   }
   // Everything else (Google APIs, Drive) goes straight to the network.
 });
+
+// The journal's own database (the same one the page uses): photos in "blobs", the Drive file of each photo and the
+// Google sign-in in "meta".
+function idb() { return new Promise((res, rej) => { const r = indexedDB.open("travel-journal"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+function idbGet(db, store, key) { return new Promise((res, rej) => { const q = db.transaction(store).objectStore(store).get(key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+function idbPut(db, store, val) { return new Promise((res, rej) => { const tx = db.transaction(store, "readwrite"); tx.objectStore(store).put(val); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function media(id) {
+  try {
+    const db = await idb(), hit = await idbGet(db, "blobs", id);
+    if (hit?.blob) return new Response(hit.blob, { headers: { "Content-Type": hit.type || hit.blob.type || "image/jpeg" } });
+    const map = (await idbGet(db, "meta", "drvmap"))?.v || {}, tok = (await idbGet(db, "meta", "gtok"))?.v, fid = map[id];
+    if (!fid || !tok?.t || tok.exp < Date.now()) return new Response("", { status: 404 });
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?alt=media`, { headers: { Authorization: "Bearer " + tok.t } });
+    if (!r.ok) return new Response("", { status: r.status });
+    const blob = await r.blob();
+    await idbPut(db, "blobs", { id, blob, type: blob.type }).catch(() => {});
+    return new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } });
+  } catch (e) { return new Response("", { status: 504 }); }
+}

@@ -453,7 +453,10 @@ const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const urlCache = new Map();
-const assetSrc = a => (a && urlCache.get(a.id)) || "";
+// On the computer, a photo that is only in Drive is shown through the service worker (sw.js, "media/<id>"): it is
+// fetched from Drive the first time it is actually on screen, and kept — not all the trip's photos at once.
+let DRVMAP=new Map();
+const assetSrc = a => (a && urlCache.get(a.id)) || (a?.id&&DRVMAP.has(a.id)&&!window.Capacitor?.isNativePlatform?.()?"media/"+encodeURIComponent(a.id):"");
 function toast(msg, ms=2600){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.append(t); setTimeout(()=>t.remove(), ms); }
 const fmtDay = new Intl.DateTimeFormat("he-IL",{weekday:"long",day:"numeric",month:"long"});
 const fmtShort = new Intl.DateTimeFormat("he-IL",{day:"numeric",month:"short"});
@@ -680,7 +683,7 @@ class LeafMap {
       mk.on("click",()=>this.opts.onMarker&&this.opts.onMarker(p)); }
     this.stops.forEach((p,i)=>{
       const ph=p.photos?.find(a=>assetSrc(a)), last=i===this.stops.length-1;
-      const html = ph ? `<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt=""></div>` : `<div class="mknum${last?" last":""}">${i+1}</div>`;
+      const html = ph ? `<div class="mkph${last?" last":""}"><img src="${esc(assetSrc(ph))}" alt="" loading="lazy"></div>` : `<div class="mknum${last?" last":""}">${i+1}</div>`;
       const mk=L.marker(ll(p),{icon:L.divIcon({className:"mk",html,iconSize:ph?[42,42]:[28,28]}),zIndexOffset:last?1000:i,bubblingMouseEvents:false,keyboard:false}).addTo(M);
       mk.bindTooltip(esc(p.title||p.place||""),{direction:"top",offset:[0,ph?-20:-14],className:"mtip",permanent:true,opacity:1});
       mk.on("click",()=>this.opts.onMarker&&this.opts.onMarker(p)); });
@@ -939,7 +942,8 @@ async function loadItems(){
 }
 
 async function boot(){
-  try{ await Promise.all([IDB.open(), loadGeo()]); }
+  try{ await Promise.all([IDB.open(), loadGeo()]);
+    if(!NATIVE){ DRVMAP=new Map(Object.entries(await Store.getMeta("drvmap").catch(()=>null)||{})); if(webTok) Store.putMeta("gtok",webTok).catch(()=>{}); } }
   catch(e){ $("#app").innerHTML=`<div class="wrap"><div class="empty" style="margin-top:60px"><h3>היומן לא נפתח</h3>הדפדפן לא מאפשר לשמור נתונים. אם זה חלון גלישה בסתר – פתח את האפליקציה בחלון רגיל.</div></div>`; return; }
   try{ await navigator.storage?.persist?.(); }catch(e){}
   await loadTrips(); await loadRoads();
@@ -2226,7 +2230,7 @@ function driveToken(interactive){
   if(!interactive||!window.google?.accounts?.oauth2) return Promise.reject(Object.assign(new Error(window.google?"needs consent":"AUTH gsi not loaded"),{code:window.google?"NEEDS_CONSENT":"AUTH_FAILED"}));
   return new Promise((res,rej)=>{ const c=google.accounts.oauth2.initTokenClient({client_id:WEB_CLIENT_ID,scope:DRIVE_SCOPE,
     callback:r=>{ if(r.error||!r.access_token) return rej(Object.assign(new Error("AUTH "+(r.error||"")),{code:"AUTH_FAILED"}));
-      webTok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000}; try{ localStorage.setItem("gtok",JSON.stringify(webTok)); }catch(e){} res(webTok.t); },
+      webTok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000}; try{ localStorage.setItem("gtok",JSON.stringify(webTok)); }catch(e){} Store.putMeta("gtok",webTok).catch(()=>{}); res(webTok.t); },
     error_callback:e=>rej(Object.assign(new Error("AUTH "+(e?.type||"")),{code:"AUTH_FAILED"})) });
     c.requestAccessToken({prompt:""}); });
 }
@@ -2262,6 +2266,7 @@ async function syncPull(tok,trip,onStep){
   // Photos and files this side doesn't have yet.
   const mf=await driveFind(tok,dir.id,MEDIA_FILE).catch(()=>null), mlist=mf?JSON.parse(await (await driveGet(tok,`/files/${mf.id}?alt=media`,"blob")).text()||"{}"):{};
   const media={...(snap.media||{}),...(mlist.media||{})}, all=(await Store.items(trip.id)).filter(i=>!i.deleted).flatMap(refsOf).concat(trip.cover?[trip.cover]:[]);
+  if(!NATIVE){ for(const [k,v] of Object.entries(media)) DRVMAP.set(k,v); await Store.putMeta("drvmap",Object.fromEntries(DRVMAP)).catch(()=>{}); return {dir:dir.id,file:f.id,mfile:mf?.id,media,merged:out.length,got:0}; }
   let got=0; const need=[]; for(const a of all){ if(media[a.id]&&!need.some(x=>x.id===a.id)&&!(await Store.getBlob(a.id).catch(()=>null))) need.push(a); }
   for(const a of need){ onStep(`מוריד תמונות ${++got}/${need.length}`);
     try{ const b=await driveGet(tok,`/files/${media[a.id]}?alt=media`,"blob"); await Store.putBlob(a.id,b,a.type||b.type); }catch(e){ got--; } }
@@ -2730,6 +2735,7 @@ async function sendDiagnostics(){
 /* ---------- Version and "what's new" ----------
    The version is on the home screen; after an update the changes since the last version seen open once. */
 const CHANGELOG=[
+  [78,"במחשב: התמונות לא יורדות כולן מהדרייב. כל תמונה יורדת רק כשהיא מופיעה על המסך (ונשמרת לפעם הבאה), כך שהטיול נפתח מהר ולא ממלא את המחשב."],
   [77,"בהגדרות הטיול: מה יש בדרייב – הטיול עצמו מעודכן או לא, וכמה תמונות עלו מתוך כמה. כשהכל כבר בדרייב, הכפתור כתוב \"הכל בדרייב ✓\" ואין מה לסנכרן. חדש: \"סיימתי את הטיול\" – המעקב לא יידלק יותר לבד בגלל טיול שנגמר (ואפשר להחזיר אותו לפעיל)."],
   [75,"סנכרון עם המחשב: הטיול עצמו עולה ראשון (כך שהמחשב מקבל אותו מיד), והתמונות אחריו בהדרגה. יציאה מהאפליקציה כבר לא מאפסת – כשחוזרים הסנכרון ממשיך לבד מאיפה שעצר. הודעות שגיאה ברורות יותר במחשב."],
   [73,"הודעה גם כשהטלפון מעלה תמונות לדרייב בסנכרון האוטומטי (\"הועלו X תמונות\")."],
@@ -3594,7 +3600,7 @@ function stopSheet(item,preset={}){
     mountLocation(root,it,loc); mountMove(root,item);
     const sug=mountPlaceSuggest(root.querySelector("#spoi"),()=>root.querySelector("#pnone").checked?null:loc,pl=>{ root.querySelector("#stitle").value=pl.name; root.querySelectorAll("#spoi .poi").forEach(b=>b.classList.toggle("on",b.querySelector("b").textContent===pl.name)); });
     loc.onChange=()=>sug.refresh(); sug.refresh();
-    const drawThumbs=()=>{ root.querySelector("#thumbs").innerHTML=[...photos.map((a,i)=>`<div class="thumb"><img src="${esc(assetSrc(a))}" alt=""><button type="button" data-rm="o${i}" aria-label="הסר">×</button></div>`),...pending.map((p,i)=>`<div class="thumb"><img src="${p.url}" alt=""><button type="button" data-rm="p${i}" aria-label="הסר">×</button></div>`)].join("");
+    const drawThumbs=()=>{ root.querySelector("#thumbs").innerHTML=[...photos.map((a,i)=>`<div class="thumb"><img src="${esc(assetSrc(a))}" alt="" loading="lazy"><button type="button" data-rm="o${i}" aria-label="הסר">×</button></div>`),...pending.map((p,i)=>`<div class="thumb"><img src="${p.url}" alt=""><button type="button" data-rm="p${i}" aria-label="הסר">×</button></div>`)].join("");
       root.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ const k=b.dataset.rm; if(k[0]==="o") photos.splice(+k.slice(1),1); else { URL.revokeObjectURL(pending[+k.slice(1)].url); pending.splice(+k.slice(1),1); } drawThumbs(); }); };
     drawThumbs();
     const fi=root.querySelector("#pfiles");
